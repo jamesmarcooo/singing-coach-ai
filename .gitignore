@@ -1,0 +1,16 @@
+node_modules/
+dist/
+.vite/
+coverage/
+playwright-report/
+test-results/
+.env*
+.DS_Store
+
+# Never commit copyrighted material or datasets
+charts/
+datasets/
+*.mp3
+*.m4a
+*.ogg
+*.flac
