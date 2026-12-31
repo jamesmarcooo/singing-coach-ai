@@ -10,7 +10,7 @@
  * level. Frames in the first 50 ms after each onset are not scored for pitch.
  */
 import { beforeAll, describe, expect, test } from "vitest";
-import { HOP, PitchAnalyzer, type PitchFrame } from "../../src/audio/pitch-core";
+import { analysisSizes, PitchAnalyzer, type PitchFrame } from "../../src/audio/pitch-core";
 import { createPitchEngine } from "../../src/domain/pitch/engine";
 import { midiToHz } from "../../src/domain/pitch/notes";
 import {
@@ -69,6 +69,13 @@ const NOISES: Noise[] = [
   noiseAt(10, "pink"),
 ];
 const NOISES_44K = [CLEAN, noiseAt(10, "white"), noiseAt(10, "pink")];
+/**
+ * ADR-0002 D9: at high native rates every size scales by k. These cells cover the low notes
+ * that the unscaled sizes lost (saw, clean, MIDI 40–47). They are gated on their own and kept
+ * out of the 44.1/48 kHz pools, so the pooled evidence in ADR-0002 is unchanged.
+ */
+const HIGH_RATES = [88200, 96000];
+const HIGH_RATE_LAST_MIDI = 47;
 
 /** §11.2 / Global Constraints acceptance thresholds. 30 and 20 dB use the clean ones. */
 const GATES: Record<Group, { rpa: number; fa: number; octave: number }> = {
@@ -127,11 +134,13 @@ function withNoise(x: Float32Array, noise: Float32Array): Float32Array {
 }
 
 /**
- * pitch-core emits its first frame once 1024 samples have arrived (the hop counter has passed
- * HOP by then), and one more every HOP samples after that, in either mode.
+ * pitch-core emits its first frame once a full normal window has arrived (the hop counter has
+ * passed the hop by then), and one more every hop after that, in either mode. Both sizes scale
+ * with the sample rate (ADR-0002 D9).
  */
-function expectedFrameCount(samples: number): number {
-  return samples < 1024 ? 0 : Math.floor((samples - 1024) / HOP) + 1;
+function expectedFrameCount(samples: number, sampleRate: number): number {
+  const { normalWindow, hop } = analysisSizes(sampleRate);
+  return samples < normalWindow ? 0 : Math.floor((samples - normalWindow) / hop) + 1;
 }
 
 function runCell(
@@ -225,22 +234,28 @@ function runCell(
     voicedFrames,
     unvoicedFrames,
     frames: est.length,
-    expectedFrames: expectedFrameCount(offset),
+    expectedFrames: expectedFrameCount(offset, sampleRate),
   };
 }
 
 function runMatrix(): Cell[] {
-  const plan: { sampleRate: number; timbres: number[]; noises: Noise[] }[] = [
-    { sampleRate: 48000, timbres: TIMBRES.map((_, i) => i), noises: NOISES },
-    { sampleRate: 44100, timbres: [0], noises: NOISES_44K },
+  const plan: { sampleRate: number; timbres: number[]; noises: Noise[]; lastMidi: number }[] = [
+    { sampleRate: 48000, timbres: TIMBRES.map((_, i) => i), noises: NOISES, lastMidi: LAST_MIDI },
+    { sampleRate: 44100, timbres: [0], noises: NOISES_44K, lastMidi: LAST_MIDI },
+    ...HIGH_RATES.map((sampleRate) => ({
+      sampleRate,
+      timbres: [0],
+      noises: [CLEAN],
+      lastMidi: HIGH_RATE_LAST_MIDI,
+    })),
   ];
   const cells: Cell[] = [];
-  for (const { sampleRate, timbres, noises } of plan) {
+  for (const { sampleRate, timbres, noises, lastMidi } of plan) {
     for (const timbreIndex of timbres) {
       const timbre = TIMBRES[timbreIndex]!;
       // Synthesise each note once and reuse it across noise conditions.
       const notes: Float32Array[] = [];
-      for (let midi = FIRST_MIDI; midi <= LAST_MIDI; midi++) {
+      for (let midi = FIRST_MIDI; midi <= lastMidi; midi++) {
         notes.push(synth(timbre.kind, f0For(timbre, midi), NOTE_SECONDS, sampleRate));
       }
       for (const noise of noises) cells.push(runCell(sampleRate, timbreIndex, notes, noise));
@@ -289,14 +304,15 @@ describe("synthetic pitch accuracy (spec §11.2)", () => {
         unvoiced: c.unvoicedFrames,
       })),
     );
+    const base = cells.filter((c) => !HIGH_RATES.includes(c.sampleRate));
     console.table(
       (Object.keys(GATES) as Group[])
         .flatMap((group) => [
-          { group, sr: "all", p: pooled(cells.filter((c) => c.group === group)) },
+          { group, sr: "44.1+48k", p: pooled(base.filter((c) => c.group === group)) },
           {
             group,
             sr: "44100",
-            p: pooled(cells.filter((c) => c.group === group && c.sampleRate === 44100)),
+            p: pooled(base.filter((c) => c.group === group && c.sampleRate === 44100)),
           },
         ])
         .map(({ group, sr, p }) => {
@@ -313,11 +329,12 @@ describe("synthetic pitch accuracy (spec §11.2)", () => {
     );
   }, 120_000);
 
-  test("runs the whole matrix: 48 kHz in full, plus saw clean and 10 dB at 44.1 kHz", () => {
+  test("runs the whole matrix: 48 kHz in full, saw clean and 10 dB at 44.1 kHz, saw clean MIDI 40–47 at 88.2 and 96 kHz", () => {
     expect(cells.filter((c) => c.sampleRate === 48000)).toHaveLength(
       TIMBRES.length * NOISES.length,
     );
     expect(cells.filter((c) => c.sampleRate === 44100)).toHaveLength(NOISES_44K.length);
+    for (const sr of HIGH_RATES) expect(cells.filter((c) => c.sampleRate === sr)).toHaveLength(1);
     for (const c of cells) {
       expect(c.voicedFrames).toBeGreaterThan(0);
       expect(c.unvoicedFrames).toBeGreaterThan(0);
@@ -339,17 +356,34 @@ describe("synthetic pitch accuracy (spec §11.2)", () => {
     }
   });
 
+  // ADR-0002 D9: low notes at high native rates, with scaled sizes.
+  test("88.2 and 96 kHz cells (MIDI 40–47): RPA ≥ 0.9 and no octave errors", () => {
+    const high = cells.filter((c) => HIGH_RATES.includes(c.sampleRate));
+    expect(high).toHaveLength(HIGH_RATES.length);
+    for (const c of high) {
+      expect(c.rpa, `${c.sampleRate}`).toBeGreaterThanOrEqual(GATES.clean.rpa);
+      expect(c.octave, `${c.sampleRate}`).toBe(0);
+    }
+  });
+
   // ADR-0002 D6 (T6-2): the 44.1 kHz cells are also gated on their own, so a 44.1 kHz failure
   // can't hide inside the 48 kHz pool.
   describe.each(
     (Object.keys(GATES) as Group[]).flatMap((group) => [
-      { group, label: "all sample rates", only44k: false },
+      { group, label: "44.1 and 48 kHz", only44k: false },
       { group, label: "44.1 kHz only", only44k: true },
     ]),
   )("$group group (pooled, $label)", ({ group, only44k }) => {
     const gate = GATES[group];
     const p = () =>
-      pooled(cells.filter((c) => c.group === group && (!only44k || c.sampleRate === 44100)));
+      pooled(
+        cells.filter(
+          (c) =>
+            c.group === group &&
+            !HIGH_RATES.includes(c.sampleRate) &&
+            (!only44k || c.sampleRate === 44100),
+        ),
+      );
 
     test(`raw pitch accuracy ≥ ${gate.rpa}`, () => {
       expect(p().rpa).toBeGreaterThanOrEqual(gate.rpa);

@@ -45,14 +45,48 @@ export type PitchFrame = {
 
 export type AnalyzerMode = "normal" | "low";
 
-/** Samples between frames: one render quantum (ADR-0002 D7; spec §6.1 said 256). */
-export const HOP = 128;
-const NORMAL_WINDOW = 1024;
+/** Samples between frames at k = 1: one render quantum (ADR-0002 D7; spec §6.1 said 256). */
+export const BASE_HOP = 128;
+const BASE_NORMAL_WINDOW = 1024;
 /** ADR-0002 D5: about 2 periods at the engine's 60 Hz floor (spec §6.1 said 2048). */
-const LOW_WINDOW = 1536;
+const BASE_LOW_WINDOW = 1536;
 /** Power of two for the index mask; holds the longest window. */
-const RING_SIZE = 2048;
-const RING_MASK = RING_SIZE - 1;
+const BASE_RING = 2048;
+/** The rate the base sizes are tuned for (k = 1 at 44.1 and 48 kHz). */
+const BASE_RATE = 48000;
+
+/**
+ * ADR-0002 D9: k = the smallest power of two ≥ sampleRate / 48000 (1 at 44.1/48 kHz, 2 at
+ * 64–96 kHz, 4 at 176.4/192 kHz). A power of two keeps the ring index mask valid.
+ */
+export function scaleFactor(sampleRate: number): number {
+  let k = 1;
+  while (k * BASE_RATE < sampleRate) k *= 2;
+  return k;
+}
+
+export type AnalysisSizes = {
+  k: number;
+  /** Samples between frames. */
+  hop: number;
+  normalWindow: number;
+  lowWindow: number;
+  ring: number;
+};
+
+/** Every sample-count size at `sampleRate`: the base sizes × scaleFactor (ADR-0002 D9). */
+export function analysisSizes(sampleRate: number): AnalysisSizes {
+  const k = scaleFactor(sampleRate);
+  return {
+    k,
+    hop: BASE_HOP * k,
+    normalWindow: BASE_NORMAL_WINDOW * k,
+    lowWindow: BASE_LOW_WINDOW * k,
+    ring: BASE_RING * k,
+  };
+}
+
+/** Low-mode thresholds stay in Hz at every rate. */
 const LOW_ENTER_HZ = 110;
 const LOW_ENTER_FRAMES = 3;
 const LOW_EXIT_HZ = 130;
@@ -192,16 +226,19 @@ class UnvoicedFrame implements PitchFrame {
 
 export class PitchAnalyzer {
   readonly #sampleRate: number;
-  readonly #ring = new Float32Array(RING_SIZE);
+  readonly #hop: number;
+  readonly #ringSize: number;
+  readonly #ringMask: number;
+  readonly #ring: Float32Array;
   /** Index the next sample is written to. */
   #writeIndex = 0;
-  /** Total samples received (saturates at RING_SIZE; only "has the ring filled?" matters). */
+  /** Total samples received (saturates at the ring size; only "has the ring filled?" matters). */
   #buffered = 0;
   #sinceFrame = 0;
-  readonly #normalWindow = new Float32Array(NORMAL_WINDOW);
-  readonly #lowWindow = new Float32Array(LOW_WINDOW);
-  readonly #normalMpm = new Mpm(NORMAL_WINDOW);
-  readonly #lowMpm = new Mpm(LOW_WINDOW);
+  readonly #normalWindow: Float32Array;
+  readonly #lowWindow: Float32Array;
+  readonly #normalMpm: Mpm;
+  readonly #lowMpm: Mpm;
   readonly #voiced = new VoicedFrame();
   readonly #unvoiced = new UnvoicedFrame();
   /** emittedAt of the frame being analysed (a typed slot, so the double is never boxed). */
@@ -212,6 +249,16 @@ export class PitchAnalyzer {
 
   constructor(opts: { sampleRate: number }) {
     this.#sampleRate = opts.sampleRate;
+    // ADR-0002 D9: every size scales with the rate; all buffers are allocated here, once.
+    const sizes = analysisSizes(opts.sampleRate);
+    this.#hop = sizes.hop;
+    this.#ringSize = sizes.ring;
+    this.#ringMask = sizes.ring - 1;
+    this.#ring = new Float32Array(sizes.ring);
+    this.#normalWindow = new Float32Array(sizes.normalWindow);
+    this.#lowWindow = new Float32Array(sizes.lowWindow);
+    this.#normalMpm = new Mpm(sizes.normalWindow);
+    this.#lowMpm = new Mpm(sizes.lowWindow);
     // No volume gate here: voicing gates are PitchEngine's job (Task 5).
   }
 
@@ -220,8 +267,8 @@ export class PitchAnalyzer {
   }
 
   /**
-   * Feed samples; calls onFrame once per completed hop of HOP (128) samples, as soon as a full
-   * 1024-sample window is available. `blockStartTime` = time (s) of input[0].
+   * Feed samples; calls onFrame once per completed hop (128·k samples), as soon as a full
+   * normal window (1024·k samples) is available; k = scaleFactor(sampleRate). `blockStartTime` = time (s) of input[0].
    * Frame objects are REUSED (one for voiced, one for unvoiced results): copy to keep one.
    */
   process(
@@ -230,13 +277,17 @@ export class PitchAnalyzer {
     onFrame: (f: Readonly<PitchFrame>) => void,
   ): void {
     const ring = this.#ring;
+    const mask = this.#ringMask;
+    const ringSize = this.#ringSize;
+    const hop = this.#hop;
+    const normalWindow = this.#normalWindow.length;
     for (let i = 0; i < input.length; i++) {
       ring[this.#writeIndex] = input[i]!;
-      this.#writeIndex = (this.#writeIndex + 1) & RING_MASK;
-      if (this.#buffered < RING_SIZE) this.#buffered++;
+      this.#writeIndex = (this.#writeIndex + 1) & mask;
+      if (this.#buffered < ringSize) this.#buffered++;
       this.#sinceFrame++;
-      // The first frame waits for a full normal window; 1024 is a multiple of the hop.
-      if (this.#sinceFrame >= HOP && this.#buffered >= NORMAL_WINDOW) {
+      // The first frame waits for a full normal window, which is a multiple of the hop.
+      if (this.#sinceFrame >= hop && this.#buffered >= normalWindow) {
         this.#sinceFrame = 0;
         this.#emittedAt[0] = blockStartTime + (i + 1) / this.#sampleRate;
         if (this.#analyse()) onFrame(this.#voiced);
@@ -251,15 +302,16 @@ export class PitchAnalyzer {
     const window = low ? this.#lowWindow : this.#normalWindow;
     const size = window.length;
     const ring = this.#ring;
+    const mask = this.#ringMask;
 
     // Copy the last `size` samples, oldest first, and accumulate energy on the way.
-    let start = (this.#writeIndex - size) & RING_MASK;
+    let start = (this.#writeIndex - size) & mask;
     let sumSq = 0;
     for (let n = 0; n < size; n++) {
       const v = ring[start]!;
       window[n] = v;
       sumSq += v * v;
-      start = (start + 1) & RING_MASK;
+      start = (start + 1) & mask;
     }
 
     const mpm = low ? this.#lowMpm : this.#normalMpm;
@@ -293,7 +345,7 @@ export class PitchAnalyzer {
 
   /**
    * Hysteresis (spec §6.1): enter low mode after 3 consecutive qualifying frames below 110 Hz
-   * (once the ring holds a full 1536 low window); leave it on the first qualifying frame above
+   * (once the ring holds a full low window, 1536·k); leave it on the first qualifying frame above
    * 130 Hz. A frame qualifies only if clarity ≥ 0.90 and 60 ≤ hz ≤ 1100. Non-qualifying frames
    * (null pitch, noise, the junk at a note's edge) reset the entry count and never exit low mode.
    */
@@ -304,7 +356,7 @@ export class PitchAnalyzer {
     if (this.#mode === "normal") {
       if (qualifies && hz < LOW_ENTER_HZ) {
         this.#lowCount++;
-        if (this.#lowCount >= LOW_ENTER_FRAMES && this.#buffered >= LOW_WINDOW) {
+        if (this.#lowCount >= LOW_ENTER_FRAMES && this.#buffered >= this.#lowWindow.length) {
           this.#mode = "low";
           this.#lowCount = 0;
         }
