@@ -1,10 +1,10 @@
 import { useEffect, useRef } from "react";
 import { en } from "../i18n/en";
 import type { FrameRing } from "./frame-ring";
-import { clampedLatestT, layoutPitchLine } from "./layout";
+import { clampedLatestT, layoutPitchLine, viewRange } from "./layout";
 
 export const HISTORY_SEC = 10;
-/** Semitones shown above and below the target. */
+/** Semitones shown above and below the target at minimum; the view grows to fit the voice. */
 export const VIEW_HALF_SPAN = 7;
 
 /** Neutral colours: zone colours live in the readout, and nothing here is red (§3.4). */
@@ -41,13 +41,19 @@ export function PitchLine({ ring, targetMidi }: Props) {
 
       const target = targetRef.current;
       const frames = ring.toArray();
+      const now = clampedLatestT(frames) ?? 0;
+      const range = viewRange(frames, {
+        now,
+        historySec: HISTORY_SEC,
+        targetMidi: target,
+        halfSpan: VIEW_HALF_SPAN,
+      });
       const { segments, yOf } = layoutPitchLine(frames, {
-        now: clampedLatestT(frames) ?? 0,
+        now,
         historySec: HISTORY_SEC,
         width,
         height,
-        midiLow: target - VIEW_HALF_SPAN,
-        midiHigh: target + VIEW_HALF_SPAN,
+        ...range,
       });
 
       g.clearRect(0, 0, width, height);

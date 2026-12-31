@@ -25,7 +25,7 @@ This ADR records the engine as built, every deviation from the spec, and the evi
 | Low-mode window | **1536** (spec: 2048; see D5). The ring stays 2048. | `src/audio/pitch-core.ts` |
 | Low-mode hysteresis | Enter after 3 consecutive qualifying frames below 110 Hz, once a full low window is buffered. Exit on the first qualifying frame above 130 Hz (D2, T9-2). | `src/audio/pitch-core.ts` |
 | Voicing gates | `clarity ≥ 0.90`, `rms ≥ noiseFloor + 12 dB`, 60 ≤ hz ≤ 1100 (unchanged from spec) | `src/domain/pitch/engine.ts` |
-| Octave guard | A jump of 12 ± 1 semitones from the last accepted note is held until it has lasted **8** frames (about 21–23 ms; spec: 4 frames at hop 256) (T5-1, D7) | `src/domain/pitch/engine.ts` |
+| Jump guard (amended 2026-12-31, D10) | Replaces the octave-only guard. A frame more than **3** semitones from the last accepted note is held until it has lasted **3** consistent frames (**8** for a 12 ± 1 semitone jump). After silence, a first frame within **5** semitones of the last sung note is shown at once; otherwise **2** consistent frames are needed. Silences longer than 8 frames reset the reference | `src/domain/pitch/engine.ts` |
 | Smoothing | Median of the last 3 guard outputs on fractional MIDI (mean when only 2 are voiced), plus **onset pass-through**: a voiced frame after two unvoiced ones is shown as-is (D7) | `src/domain/pitch/engine.ts` |
 
 ### D1: Our own allocation-free MPM over pitchy's `Autocorrelator` (T4-1, T4-3, T9-3)
@@ -173,6 +173,33 @@ Readings fall on 2.9 ms steps (128 samples at 44.1 kHz). Running the spec in iso
 Every case stays well inside the 2.7 ms hop. The heap test should also run at k = 2.
 
 **Tests:** pitch-core unit tests and accuracy cells at 88.2 and 96 kHz for MIDI 40–47 (low mode engages, RPA ≥ 0.90, 0 octave errors), plus a unit test of k at 44.1, 48, 64, 88.2, 96 and 192 kHz.
+
+
+### D10: Jump guard against real-voice spikes (amendment, 2026-12-31)
+
+**Context.** The owner's first real-voice test drew vertical spikes from the sung note to the bottom of the canvas, at note starts and mid-note. They come from one- or two-frame readings far below the sung note (sub-harmonic picks) that got past the engine:
+- onset pass-through showed a wrong first frame at once;
+- median-3 averaged a good reading with a bad one next to a dropout;
+- the guard only caught jumps of exactly 12 ± 1 semitones.
+
+The synthetic tests had no such glitches.
+
+**Decision.**
+- Generalise the octave guard into a jump guard, with the parameters in the table above.
+- Draw a jump of more than 2 semitones between consecutive frames as a new segment, so a leap is never a vertical stroke.
+- Grow the view to keep the voice in sight (target ±7 at minimum, plus a 2-semitone margin around every voiced frame in the 10 s window).
+- Regression tests: `tests/unit/pitch/engine-glitch.test.ts`, `tests/unit/ui/view-range.test.ts`.
+
+**Latency.** Confirming every onset on its second frame added one hop and pushed pipeline p95 to 30.9 ms, over the 30 ms gate. The gate was not raised. Instead, a first frame within 5 semitones of the last sung note is trusted at once. Phrases usually restart nearby, so normal singing gets no added delay. Measured afterwards: p50 22.2 ms, p95 25.1–28.0 ms over 5 runs (all pass).
+
+**Accuracy** (pooled; before → after):
+
+| Condition | RPA | FA | Octave errors |
+|---|---|---|---|
+| Clean | 0.9938 → 0.9938 | 0.0025 → 0.0027 | 0 |
+| 10 dB | 0.9029 → 0.9028 | 0 | 0 |
+
+The hardest single cell, vowel-a vib±60 in 10 dB white noise, was already weak before the change at 0.54; it stays a known limit.
 
 ## Consequences
 
