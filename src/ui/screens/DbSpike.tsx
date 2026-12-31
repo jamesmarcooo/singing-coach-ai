@@ -2,9 +2,9 @@
 // COOP/COEP headers, next to a YouTube iframe, and that a second tab is refused safely.
 import { Kysely, type Generated } from "kysely";
 import { useEffect, useState } from "react";
-import { createDbClient, DbError, type DbClient } from "../../db/client";
+import { DbError } from "../../db/client";
+import { getAppDb, type AppDb } from "../../db/db-instance";
 import { WorkerSqliteDialect } from "../../db/kysely-dialect";
-import type { OpenInfo } from "../../db/protocol";
 import { en } from "../i18n/en";
 
 const t = en.dbSpike;
@@ -15,28 +15,30 @@ interface SpikeDb {
   spike_counter: { id: Generated<number>; created_at: string };
 }
 
-type Ready = OpenInfo & { persisted: boolean };
+type Ready = AppDb["info"];
 type Status =
   { kind: "opening" } | { kind: "ready"; info: Ready } | { kind: "error"; message: string };
 
-type Session = { client: DbClient; db: Kysely<SpikeDb>; info: Ready };
+type Session = AppDb & { db: Kysely<SpikeDb> };
 
-// One worker per page load. Kept at module level so React StrictMode's double mount
-// does not start a second worker that would find the storage locked by the first.
 let session: Promise<Session> | null = null;
+
+/** The spike's own table, beside the app's core tables. */
+async function createCounterTable(db: Kysely<SpikeDb>): Promise<void> {
+  await db.schema
+    .createTable("spike_counter")
+    .ifNotExists()
+    .addColumn("id", "integer", (col) => col.primaryKey())
+    .addColumn("created_at", "text", (col) => col.notNull())
+    .execute();
+}
 
 function getSession(): Promise<Session> {
   session ??= (async () => {
-    const client = createDbClient();
-    const info = await client.open();
-    const db = new Kysely<SpikeDb>({ dialect: new WorkerSqliteDialect(client) });
-    await db.schema
-      .createTable("spike_counter")
-      .ifNotExists()
-      .addColumn("id", "integer", (col) => col.primaryKey())
-      .addColumn("created_at", "text", (col) => col.notNull())
-      .execute();
-    return { client, db, info };
+    const app = await getAppDb();
+    const db = new Kysely<SpikeDb>({ dialect: new WorkerSqliteDialect(app.client) });
+    await createCounterTable(db);
+    return { ...app, db };
   })();
   return session;
 }
@@ -77,6 +79,7 @@ export function DbSpike() {
   const [status, setStatus] = useState<Status>({ kind: "opening" });
   const [count, setCount] = useState<number | null>(null);
   const [exportedBytes, setExportedBytes] = useState<number | null>(null);
+  const [imported, setImported] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -108,10 +111,28 @@ export function DbSpike() {
     }
   }
 
+  async function importBackup(input: HTMLInputElement) {
+    const file = input.files?.[0];
+    if (!file) return;
+    // So that picking the same file again fires another change event.
+    input.value = "";
+    try {
+      setImported(false);
+      const { repo, db } = await getSession();
+      await repo.importBackup(new Uint8Array(await file.arrayBuffer()));
+      // A backup made by the app itself has no spike table.
+      await createCounterTable(db);
+      setCount(await countRows(db));
+      setImported(true);
+    } catch (err) {
+      setStatus(showError(err));
+    }
+  }
+
   async function exportBackup() {
     try {
-      const { client } = await getSession();
-      const bytes = await client.exportBytes();
+      const { repo } = await getSession();
+      const bytes = await repo.exportBackup();
       setExportedBytes(bytes.byteLength);
       download(bytes, BACKUP_FILENAME);
     } catch (err) {
@@ -138,6 +159,17 @@ export function DbSpike() {
             {t.exportBackup}
           </button>
           {exportedBytes !== null && <p>{t.exported(exportedBytes)}</p>}
+          <p>
+            <label>
+              {t.importBackup}{" "}
+              <input
+                type="file"
+                accept=".sqlite"
+                onChange={(event) => void importBackup(event.target)}
+              />
+            </label>
+          </p>
+          {imported && <p>{t.imported}</p>}
         </>
       )}
 

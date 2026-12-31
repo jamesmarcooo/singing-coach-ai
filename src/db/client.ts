@@ -2,6 +2,8 @@
 import type { DbErrorCode, DbRequest, DbResponse, OpenInfo, QueryOut } from "./protocol";
 
 export const OPEN_TIMEOUT_MS = 5000;
+/** Pause before the one retry of a failed open (ADR-0001, reload race). */
+export const OPEN_RETRY_DELAY_MS = 300;
 
 export class DbError extends Error {
   constructor(
@@ -15,8 +17,9 @@ export class DbError extends Error {
 
 export interface DbClient {
   /**
-   * Opens the database, then asks for persistent storage. Rejects with DbError("init-timeout")
-   * if the worker has not opened within 5000 ms (the persist() request is not timed).
+   * Opens the database, then asks for persistent storage. A first "init-failed" answer is retried
+   * once after 300 ms. Rejects with DbError("init-timeout") if the worker has not answered within
+   * 5000 ms, and terminates the worker (the persist() request is not timed).
    */
   open(): Promise<OpenInfo & { persisted: boolean }>;
   query(sql: string, params?: readonly unknown[]): Promise<QueryOut>;
@@ -40,6 +43,8 @@ export function createDbClient(
 ): DbClient {
   let nextId = 1;
   const pending = new Map<number, Pending>();
+  let openPending = false;
+  let crashed = false;
 
   worker.onmessage = (event: MessageEvent<DbResponse>) => {
     const res = event.data;
@@ -50,10 +55,13 @@ export function createDbClient(
     else entry.reject(new DbError(res.error.code, res.error.message));
   };
 
-  // The worker script itself failed to load or threw at top level: fail everything in flight.
+  // The worker script failed to load or threw at top level: fail everything in flight. Only
+  // during open() does that mean the database could not be opened.
   worker.onerror = (event: ErrorEvent) => {
     event.preventDefault();
-    const err = new DbError("init-failed", event.message || "DB worker failed to start");
+    crashed = true;
+    const code = openPending ? "init-failed" : "query-failed";
+    const err = new DbError(code, event.message || "DB worker failed");
     for (const entry of pending.values()) entry.reject(err);
     pending.clear();
   };
@@ -69,20 +77,42 @@ export function createDbClient(
     });
   }
 
+  async function openOnce(): Promise<OpenInfo> {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timeout = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => {
+        // A worker that opens late must not go on holding the storage lock.
+        worker.terminate();
+        reject(new DbError("init-timeout", `DB did not open within ${OPEN_TIMEOUT_MS} ms`));
+      }, OPEN_TIMEOUT_MS);
+    });
+    try {
+      return await Promise.race([send<OpenInfo>({ op: "open" }), timeout]);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  /** One retry: after a reload, the old page's worker may not have released the storage yet. */
+  async function openWithRetry(): Promise<OpenInfo> {
+    try {
+      return await openOnce();
+    } catch (err) {
+      // A crashed worker would not answer a second request.
+      if (crashed || !(err instanceof DbError) || err.code !== "init-failed") throw err;
+      await new Promise((resolve) => setTimeout(resolve, OPEN_RETRY_DELAY_MS));
+      return openOnce();
+    }
+  }
+
   return {
     async open() {
-      let timer: ReturnType<typeof setTimeout> | undefined;
-      const timeout = new Promise<never>((_, reject) => {
-        timer = setTimeout(
-          () => reject(new DbError("init-timeout", `DB did not open within ${OPEN_TIMEOUT_MS} ms`)),
-          OPEN_TIMEOUT_MS,
-        );
-      });
+      openPending = true;
       let info: OpenInfo;
       try {
-        info = await Promise.race([send<OpenInfo>({ op: "open" }), timeout]);
+        info = await openWithRetry();
       } finally {
-        clearTimeout(timer);
+        openPending = false;
       }
       // Outside the timeout: persist() can wait on a permission prompt (Firefox), and a slow
       // answer must not be reported as "storage locked".

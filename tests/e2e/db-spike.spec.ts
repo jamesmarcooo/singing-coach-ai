@@ -68,3 +68,22 @@ test("second tab reports locked storage", async ({ page, context }) => {
   await page.getByRole("button", { name: "Add one" }).click();
   await expect(page.getByText("Count: 3", { exact: true })).toBeVisible();
 });
+
+test("import restores a backup", async ({ page }) => {
+  await openReady(page);
+  await addTwo(page);
+
+  const downloadPromise = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Export backup" }).click();
+  const backup = await (await downloadPromise).path();
+
+  await page.getByRole("button", { name: "Add one" }).click();
+  await expect(page.getByText("Count: 3", { exact: true })).toBeVisible();
+
+  await page.getByLabel("Import backup").setInputFiles(backup);
+  await expect(page.getByText("Backup imported")).toBeVisible();
+
+  await page.reload();
+  await expect(page.getByText("Storage ready: opfs-sahpool")).toBeVisible();
+  await expect(page.getByText("Count: 2", { exact: true })).toBeVisible();
+});

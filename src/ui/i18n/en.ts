@@ -40,6 +40,8 @@ export const en = {
     addOne: "Add one",
     exportBackup: "Export backup",
     exported: (bytes: number) => `Exported ${bytes} bytes`,
+    importBackup: "Import backup",
+    imported: "Backup imported",
     lockedElsewhere:
       "Couldn't open your saved data. Is the app open in another tab? Close it and reload.",
     unexpectedError: "Something didn't work there. Reload the page to try again.",

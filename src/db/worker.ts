@@ -1,8 +1,8 @@
 // DB worker: owns the SQLite-wasm instance on the OPFS "SAH pool" VFS (spec D5).
 // The SAH pool needs no COOP/COEP headers (spec §5.4). Only one tab at a time can hold
 // the pool's sync access handles; a second tab fails to install the VFS and reports
-// "init-failed". `preserveOnInitFailure` makes sure that failure never wipes the data,
-// and we never retry with `clearOnInit`.
+// "init-failed". `preserveOnInitFailure` makes sure that failure never wipes the data.
+// The client may ask to open once more (a reload race); we never retry with `clearOnInit`.
 import sqlite3InitModule, {
   type Database,
   type SAHPoolUtil,
@@ -12,6 +12,16 @@ import type { DbErrorCode, DbRequest, DbResponse, OpenInfo, QueryOut } from "./p
 
 const DB_FILE = "/scai.sqlite3";
 const VFS_NAME = "scai";
+
+const poolOptions: Parameters<Sqlite3Static["installOpfsSAHPoolVfs"]>[0] & {
+  /** Read by sqlite-wasm but missing from its types. */
+  forceReinitIfPreviouslyFailed: boolean;
+} = {
+  name: VFS_NAME,
+  preserveOnInitFailure: true,
+  // sqlite-wasm otherwise keeps returning the first failure for this VFS name.
+  forceReinitIfPreviouslyFailed: true,
+};
 
 type Opened = { sqlite3: Sqlite3Static; pool: SAHPoolUtil; db: Database };
 
@@ -35,10 +45,7 @@ function errorMessage(err: unknown): string {
 async function openOnce(): Promise<Opened> {
   try {
     const sqlite3 = await sqlite3InitModule();
-    const pool = await sqlite3.installOpfsSAHPoolVfs({
-      name: VFS_NAME,
-      preserveOnInitFailure: true,
-    });
+    const pool = await sqlite3.installOpfsSAHPoolVfs(poolOptions);
     const db = new pool.OpfsSAHPoolDb(DB_FILE);
     opened = { sqlite3, pool, db };
     return opened;
@@ -48,8 +55,11 @@ async function openOnce(): Promise<Opened> {
 }
 
 async function open(): Promise<OpenInfo> {
-  // A failed open stays failed for the life of this worker: no automatic retries.
-  opening ??= openOnce();
+  // The worker never retries by itself, but forgets a failure so the next request can try again.
+  opening ??= openOnce().catch((err: unknown) => {
+    opening = null;
+    throw err;
+  });
   const { sqlite3 } = await opening;
   return { sqliteVersion: sqlite3.version.libVersion, vfs: "opfs-sahpool" };
 }
