@@ -1,12 +1,34 @@
 /**
  * Shared pitch-analysis core. Runs inside the AudioWorklet (no DOM) and in Node tests.
- * Hot path: `process()` makes no Float32Array (or other buffer) allocations; everything is
- * preallocated in the constructor and one frame object is reused.
+ * Hot path: `process()` allocates nothing (spec §10.5). Every buffer is preallocated in the
+ * constructor, two frame objects (voiced, unvoiced) are reused, and the MPM peak picking below
+ * avoids closures, spread, destructuring, array literals and tuple returns.
  *
- * Note: pitchy's `findPitch` itself still creates a few small short-lived JS arrays per call
- * (key-maximum list and result tuples). See the Task 4 report.
+ * The McLeod Pitch Method steps (NSDF normalisation, key-maximum picking, parabolic refinement)
+ * are closely adapted from pitchy 4.1.0 (https://github.com/ianprime0509/pitchy), which is used
+ * here for its allocation-free `Autocorrelator`. pitchy's licence:
+ *
+ * Copyright 2018-2021 Ian Johnson
+ *
+ * Permission is hereby granted, free of charge, to any person obtaining a copy of
+ * this software and associated documentation files (the "Software"), to deal in
+ * the Software without restriction, including without limitation the rights to
+ * use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies
+ * of the Software, and to permit persons to whom the Software is furnished to do
+ * so, subject to the following conditions:
+ *
+ * The above copyright notice and this permission notice shall be included in all
+ * copies or substantial portions of the Software.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+ * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+ * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+ * AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+ * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+ * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+ * SOFTWARE.
  */
-import { PitchDetector } from "pitchy";
+import { Autocorrelator } from "pitchy";
 
 export type PitchFrame = {
   /** Seconds: centre of the analysis window = emittedAt − (windowSize/2)/sampleRate. */
@@ -32,6 +54,138 @@ const LOW_ENTER_HZ = 110;
 const LOW_ENTER_FRAMES = 3;
 const LOW_EXIT_HZ = 130;
 const MIN_DB = -120;
+/** MPM's k: pick the first key maximum at least this fraction of the highest one. */
+const MPM_K = 0.9;
+/** Frames count towards mode switching only if voiced-looking (spec §6.1 gates). */
+const MODE_MIN_CLARITY = 0.9;
+const MODE_MIN_HZ = 60;
+const MODE_MAX_HZ = 1100;
+
+/**
+ * Allocation-free McLeod Pitch Method for one fixed window size.
+ * `find()` writes its result into `hz` / `clarity` (hz 0 = no pitch found).
+ */
+class Mpm {
+  hz = 0;
+  clarity = 0;
+  readonly #autocorrelator: Autocorrelator<Float32Array>;
+  readonly #nsdf: Float32Array;
+  readonly #keyMaxima: Int32Array;
+  #keyCount = 0;
+
+  constructor(size: number) {
+    this.#autocorrelator = Autocorrelator.forFloat32Array(size);
+    this.#nsdf = new Float32Array(size);
+    // At most one key maximum per pair of zero crossings, so size/2 + 1 always suffices.
+    this.#keyMaxima = new Int32Array((size >> 1) + 1);
+  }
+
+  find(input: Float32Array, sampleRate: number): void {
+    this.hz = 0;
+    this.clarity = 0;
+    this.#computeNsdf(input);
+    this.#findKeyMaxima();
+    const count = this.#keyCount;
+    if (count === 0) return;
+
+    const nsdf = this.#nsdf;
+    const keys = this.#keyMaxima;
+    let nMax = -Infinity;
+    for (let k = 0; k < count; k++) {
+      const v = nsdf[keys[k]!]!;
+      if (v > nMax) nMax = v;
+    }
+    // The first key maximum >= k·nMax always exists (the one that gave nMax).
+    const cutoff = MPM_K * nMax;
+    let index = keys[count - 1]!;
+    for (let k = 0; k < count; k++) {
+      if (nsdf[keys[k]!]! >= cutoff) {
+        index = keys[k]!;
+        break;
+      }
+    }
+
+    // Parabola through (index−1, y0), (index, y1), (index+1, y2); its vertex refines the peak.
+    // Key maxima lie in 1..size−2, so both neighbours exist.
+    const y0 = nsdf[index - 1]!;
+    const y1 = nsdf[index]!;
+    const y2 = nsdf[index + 1]!;
+    const a = y0 / 2 - y1 + y2 / 2;
+    const b = (y2 - y0) / 2;
+    // Same vertex as pitchy's form, written relative to `index` for precision.
+    const offset = a === 0 ? 0 : -b / (2 * a);
+    const peak = y1 + (b / 2) * offset;
+    const refined = index + offset;
+    if (!(refined > 0)) return;
+    this.hz = sampleRate / refined;
+    this.clarity = peak < 1 ? peak : 1;
+  }
+
+  /** NSDF n'(τ) = 2r'(τ) / m'(τ) (MPM paper eq. 9), into the preallocated buffer. */
+  #computeNsdf(input: Float32Array): void {
+    const nsdf = this.#nsdf;
+    this.#autocorrelator.autocorrelate(input, nsdf);
+    const size = nsdf.length;
+    let m = 2 * nsdf[0]!;
+    let i = 0;
+    // m' never increases; stop once it reaches 0 (or goes slightly negative from rounding).
+    for (; i < size && m > 0; i++) {
+      nsdf[i] = (2 * nsdf[i]!) / m;
+      const head = input[i]!;
+      const tail = input[size - i - 1]!;
+      m -= head * head + tail * tail;
+    }
+    for (; i < size; i++) nsdf[i] = 0;
+  }
+
+  /** Key maxima: the highest point between each positive and the next negative zero crossing. */
+  #findKeyMaxima(): void {
+    const nsdf = this.#nsdf;
+    const keys = this.#keyMaxima;
+    let count = 0;
+    let looking = false;
+    let max = -Infinity;
+    let maxIndex = -1;
+    for (let i = 1; i < nsdf.length - 1; i++) {
+      const prev = nsdf[i - 1]!;
+      const cur = nsdf[i]!;
+      if (prev <= 0 && cur > 0) {
+        looking = true;
+        maxIndex = i;
+        max = cur;
+      } else if (prev > 0 && cur <= 0) {
+        looking = false;
+        if (maxIndex !== -1) keys[count++] = maxIndex;
+      } else if (looking && cur > max) {
+        max = cur;
+        maxIndex = i;
+      }
+    }
+    this.#keyCount = count;
+  }
+}
+
+/*
+ * Two reused frame objects instead of one. A field that holds both numbers and null makes V8
+ * box every double stored into it (a fresh 16-byte HeapNumber per voiced frame). Separate
+ * classes get separate hidden classes, so `VoicedFrame.hz` stays an unboxed double field.
+ * Initial values are non-integers so every numeric field starts with a double representation.
+ */
+class VoicedFrame implements PitchFrame {
+  t = 0.5;
+  emittedAt = 0.5;
+  hz = 0.5;
+  clarity = 0.5;
+  rms = 0.5;
+}
+
+class UnvoicedFrame implements PitchFrame {
+  t = 0.5;
+  emittedAt = 0.5;
+  readonly hz = null;
+  readonly clarity = 0;
+  rms = 0.5;
+}
 
 export class PitchAnalyzer {
   readonly #sampleRate: number;
@@ -43,17 +197,19 @@ export class PitchAnalyzer {
   #sinceFrame = 0;
   readonly #normalWindow = new Float32Array(NORMAL_WINDOW);
   readonly #lowWindow = new Float32Array(LOW_WINDOW);
-  readonly #normalDetector = PitchDetector.forFloat32Array(NORMAL_WINDOW);
-  readonly #lowDetector = PitchDetector.forFloat32Array(LOW_WINDOW);
-  readonly #frame: PitchFrame = { t: 0, emittedAt: 0, hz: null, clarity: 0, rms: MIN_DB };
+  readonly #normalMpm = new Mpm(NORMAL_WINDOW);
+  readonly #lowMpm = new Mpm(LOW_WINDOW);
+  readonly #voiced = new VoicedFrame();
+  readonly #unvoiced = new UnvoicedFrame();
+  /** emittedAt of the frame being analysed (a typed slot, so the double is never boxed). */
+  readonly #emittedAt = new Float64Array(1);
   #mode: AnalyzerMode = "normal";
-  /** Consecutive frames with a detected pitch below 110 Hz. */
+  /** Consecutive qualifying frames below 110 Hz (see #updateMode). */
   #lowCount = 0;
 
   constructor(opts: { sampleRate: number }) {
     this.#sampleRate = opts.sampleRate;
-    // pitchy's own volume gate defaults to off (minVolumeAbsolute = 0); gating is PitchEngine's
-    // job (Task 5). Its clarityThreshold (0.9) is MPM's peak-picking constant k, not a gate.
+    // No volume gate here: voicing gates are PitchEngine's job (Task 5).
   }
 
   get mode(): AnalyzerMode {
@@ -63,7 +219,7 @@ export class PitchAnalyzer {
   /**
    * Feed samples; calls onFrame once per completed hop of 256 samples, as soon as a full
    * 1024-sample window is available. `blockStartTime` = time (s) of input[0].
-   * The frame object is REUSED: copy it to keep it.
+   * Frame objects are REUSED (one for voiced, one for unvoiced results): copy to keep one.
    */
   process(
     input: Float32Array,
@@ -79,13 +235,15 @@ export class PitchAnalyzer {
       // The first frame waits for a full normal window; 1024 is a multiple of the hop.
       if (this.#sinceFrame >= HOP && this.#buffered >= NORMAL_WINDOW) {
         this.#sinceFrame = 0;
-        this.#analyse(blockStartTime + (i + 1) / this.#sampleRate);
-        onFrame(this.#frame);
+        this.#emittedAt[0] = blockStartTime + (i + 1) / this.#sampleRate;
+        if (this.#analyse()) onFrame(this.#voiced);
+        else onFrame(this.#unvoiced);
       }
     }
   }
 
-  #analyse(emittedAt: number): void {
+  /** Analyses the current window into the voiced or unvoiced frame; returns true if voiced. */
+  #analyse(): boolean {
     const low = this.#mode === "low";
     const window = low ? this.#lowWindow : this.#normalWindow;
     const size = window.length;
@@ -101,34 +259,47 @@ export class PitchAnalyzer {
       start = (start + 1) & RING_MASK;
     }
 
-    const detector = low ? this.#lowDetector : this.#normalDetector;
-    const result = detector.findPitch(window, this.#sampleRate);
-    const rawHz = result[0];
-    const rawClarity = result[1];
-    const hz = rawHz > 0 && Number.isFinite(rawHz) ? rawHz : null;
+    const mpm = low ? this.#lowMpm : this.#normalMpm;
+    mpm.find(window, this.#sampleRate);
+    const hz = mpm.hz;
+    const voiced = hz > 0 && hz < Infinity;
 
     const meanSq = sumSq / size;
     const db = meanSq > 0 ? 10 * Math.log10(meanSq) : MIN_DB;
+    const rms = db > MIN_DB ? db : MIN_DB;
+    const emittedAt = this.#emittedAt[0]!;
+    const t = emittedAt - size / 2 / this.#sampleRate;
 
-    const frame = this.#frame;
-    frame.emittedAt = emittedAt;
-    frame.t = emittedAt - size / 2 / this.#sampleRate;
-    frame.hz = hz;
-    frame.clarity = hz === null || !(rawClarity > 0) ? 0 : Math.min(rawClarity, 1);
-    frame.rms = db > MIN_DB ? db : MIN_DB;
-
-    this.#updateMode(hz);
+    if (voiced) {
+      const frame = this.#voiced;
+      const clarity = mpm.clarity;
+      frame.emittedAt = emittedAt;
+      frame.t = t;
+      frame.hz = hz;
+      frame.clarity = clarity > 0 ? clarity : 0;
+      frame.rms = rms;
+    } else {
+      const frame = this.#unvoiced;
+      frame.emittedAt = emittedAt;
+      frame.t = t;
+      frame.rms = rms;
+    }
+    this.#updateMode(voiced);
+    return voiced;
   }
 
   /**
-   * Hysteresis (spec §6.1): enter low mode after 3 consecutive frames below 110 Hz (once the
-   * ring holds a full 2048 window); leave it on the first frame above 130 Hz.
-   * A null pitch resets the entry count and, in low mode, does not exit: silence between low
-   * notes keeps the long window.
+   * Hysteresis (spec §6.1): enter low mode after 3 consecutive qualifying frames below 110 Hz
+   * (once the ring holds a full 2048 window); leave it on the first qualifying frame above
+   * 130 Hz. A frame qualifies only if clarity ≥ 0.90 and 60 ≤ hz ≤ 1100. Non-qualifying frames
+   * (null pitch, noise, the junk at a note's edge) reset the entry count and never exit low mode.
    */
-  #updateMode(hz: number | null): void {
+  #updateMode(voiced: boolean): void {
+    const hz = this.#voiced.hz;
+    const qualifies =
+      voiced && this.#voiced.clarity >= MODE_MIN_CLARITY && hz >= MODE_MIN_HZ && hz <= MODE_MAX_HZ;
     if (this.#mode === "normal") {
-      if (hz !== null && hz < LOW_ENTER_HZ) {
+      if (qualifies && hz < LOW_ENTER_HZ) {
         this.#lowCount++;
         if (this.#lowCount >= LOW_ENTER_FRAMES && this.#buffered >= LOW_WINDOW) {
           this.#mode = "low";
@@ -137,7 +308,7 @@ export class PitchAnalyzer {
       } else {
         this.#lowCount = 0;
       }
-    } else if (hz !== null && hz > LOW_EXIT_HZ) {
+    } else if (qualifies && hz > LOW_EXIT_HZ) {
       this.#mode = "normal";
       this.#lowCount = 0;
     }

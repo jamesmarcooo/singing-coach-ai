@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { PitchAnalyzer, type PitchFrame } from "../../../src/audio/pitch-core";
-import { concat, constant, silence, synth } from "../../support/signals";
+import { addNoise, concat, constant, noiseOnly, silence, synth } from "../../support/signals";
 
 const BLOCK = 128;
 
@@ -127,6 +127,59 @@ describe("PitchAnalyzer", () => {
     expect(silent.length).toBeGreaterThan(10);
     expect(silent.every((f) => f.hz === null)).toBe(true);
     expect(analyzer.mode).toBe("low");
+  });
+
+  test("low-clarity noise near 100 Hz doesn't enter low mode", () => {
+    const sr = 48000;
+    const analyzer = new PitchAnalyzer({ sampleRate: sr });
+    // A 100 Hz saw buried in pink noise at 0 dB SNR: pitchy-style MPM still reports ~100 Hz,
+    // but with clarity below the 0.90 voicing gate.
+    const signal = addNoise(synth("saw", constant(100), 1, sr), 0, "pink", 7);
+    let run = 0;
+    let longestRun = 0;
+    const modes: string[] = [];
+    for (let offset = 0; offset + BLOCK <= signal.length; offset += BLOCK) {
+      analyzer.process(signal.subarray(offset, offset + BLOCK), offset / sr, (f) => {
+        const lowJunk = f.hz !== null && f.hz >= 60 && f.hz < 110 && f.clarity < 0.9;
+        // Only count once the ring could hold a 2048 window (when entry becomes possible).
+        run = lowJunk && f.emittedAt >= 2048 / sr ? run + 1 : 0;
+        longestRun = Math.max(longestRun, run);
+        modes.push(analyzer.mode);
+      });
+    }
+    // Precondition: without the clarity gate, this run would have entered low mode.
+    expect(longestRun).toBeGreaterThanOrEqual(3);
+    expect(modes.every((m) => m === "normal")).toBe(true);
+  });
+
+  test("low-clarity junk above 130 Hz doesn't exit low mode", () => {
+    const sr = 48000;
+    const analyzer = new PitchAnalyzer({ sampleRate: sr });
+    run(analyzer, synth("saw", constant(82.41), 0.5, sr), sr);
+    expect(analyzer.mode).toBe("low");
+    const noise = noiseOnly(1, sr, -30, "pink", 3);
+    let highJunk = 0;
+    const modes: string[] = [];
+    for (let offset = 0; offset + BLOCK <= noise.length; offset += BLOCK) {
+      analyzer.process(noise.subarray(offset, offset + BLOCK), 0.5 + offset / sr, (f) => {
+        if (f.hz !== null && f.hz > 130 && f.hz <= 1100 && f.clarity < 0.9) highJunk++;
+        modes.push(analyzer.mode);
+      });
+    }
+    // Precondition: without the clarity gate, these frames would have exited low mode.
+    expect(highJunk).toBeGreaterThan(0);
+    expect(modes.every((m) => m === "low")).toBe(true);
+  });
+
+  test("frame objects are reused (one voiced, one unvoiced)", () => {
+    const sr = 48000;
+    const analyzer = new PitchAnalyzer({ sampleRate: sr });
+    const seen = new Set<object>();
+    const signal = concat(synth("saw", constant(220), 0.3, sr), silence(0.3, sr));
+    for (let offset = 0; offset + BLOCK <= signal.length; offset += BLOCK) {
+      analyzer.process(signal.subarray(offset, offset + BLOCK), offset / sr, (f) => seen.add(f));
+    }
+    expect(seen.size).toBe(2);
   });
 
   test("does not allocate per block", () => {
