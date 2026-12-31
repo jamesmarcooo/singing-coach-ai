@@ -1,5 +1,6 @@
 import { useSyncExternalStore, type ComponentType } from "react";
 import { en } from "./i18n/en";
+import { DbSpike } from "./screens/DbSpike";
 
 function Home() {
   return null;
@@ -7,6 +8,7 @@ function Home() {
 
 const routes: Record<string, ComponentType> = {
   "#/": Home,
+  "#/spike/db": DbSpike,
 };
 
 function subscribeToHash(onChange: () => void) {

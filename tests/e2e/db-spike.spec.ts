@@ -1,0 +1,63 @@
+import { readFile } from "node:fs/promises";
+import { expect, test, type Page } from "@playwright/test";
+
+// Each test gets a fresh browser context (fresh OPFS), so tests do not depend on order.
+// The second-tab test adds its own rows before opening the second tab.
+
+const LOCKED_MESSAGE =
+  "Couldn't open your saved data. Is the app open in another tab? Close it and reload.";
+
+async function openReady(page: Page) {
+  await page.goto("/#/spike/db");
+  await expect(page.getByText("crossOriginIsolated: false")).toBeVisible();
+  await expect(page.getByText("Storage ready: opfs-sahpool")).toBeVisible();
+  await expect(page.getByText(/^Count: \d+$/)).toBeVisible();
+}
+
+async function addTwo(page: Page) {
+  await expect(page.getByText("Count: 0", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Add one" }).click();
+  await expect(page.getByText("Count: 1", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Add one" }).click();
+  await expect(page.getByText("Count: 2", { exact: true })).toBeVisible();
+}
+
+test("storage works without cross-origin isolation next to a YouTube iframe", async ({ page }) => {
+  await openReady(page);
+  expect(await page.evaluate(() => crossOriginIsolated)).toBe(false);
+  await expect(page.getByText(/^Persistent storage: (granted|not granted)$/)).toBeVisible();
+
+  await addTwo(page);
+
+  await page.reload();
+  await expect(page.getByText("Storage ready: opfs-sahpool")).toBeVisible();
+  await expect(page.getByText("Count: 2", { exact: true })).toBeVisible();
+
+  const src = await page.getByTitle("YouTube player test").getAttribute("src");
+  expect(src?.startsWith("https://www.youtube-nocookie.com/embed/")).toBe(true);
+});
+
+test("export produces a SQLite file", async ({ page }) => {
+  await openReady(page);
+
+  const downloadPromise = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Export backup" }).click();
+  const download = await downloadPromise;
+
+  expect(download.suggestedFilename()).toBe("singing-coach-backup.sqlite");
+  await expect(page.getByText(/^Exported \d+ bytes$/)).toBeVisible();
+
+  const bytes = await readFile(await download.path());
+  expect(bytes.subarray(0, 16).toString("latin1")).toBe("SQLite format 3\u0000");
+});
+
+test("second tab reports locked storage", async ({ page, context }) => {
+  await openReady(page);
+  await addTwo(page);
+
+  const second = await context.newPage();
+  await second.goto("/#/spike/db");
+  await expect(second.getByText(LOCKED_MESSAGE)).toBeVisible({ timeout: 7000 });
+
+  await expect(page.getByText("Count: 2", { exact: true })).toBeVisible();
+});
