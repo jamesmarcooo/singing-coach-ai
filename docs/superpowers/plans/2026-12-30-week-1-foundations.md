@@ -551,20 +551,20 @@
   - embeds `<iframe src="https://www.youtube-nocookie.com/embed/M7lc1UVf-VE" title="YouTube player test">` (the YouTube API demo video);
   - on `DbError`, shows "Couldn't open your saved data. Is the app open in another tab? Close it and reload." and never retries with `clearOnInit`.
 
-- [ ] **Step 1: Write the failing unit tests** with a fake `query` that records calls.
+- [x] **Step 1: Write the failing unit tests** with a fake `query` that records calls.
   - `selectFrom("spike_counter").select("id").where("id", "=", 3)` sends SQL containing `where "id" = ?` with params `[3]`, and maps rows through.
   - A transaction sends `BEGIN`, the inner query, then `COMMIT`. A throw inside sends `ROLLBACK`.
   - Two concurrent transactions run strictly one after the other: the recorded order is BEGIN, q1, COMMIT, BEGIN, q2, COMMIT.
-- [ ] **Step 2: Write the failing e2e tests.**
+- [x] **Step 2: Write the failing e2e tests.**
   - `storage works without cross-origin isolation next to a YouTube iframe`: `goto("/#/spike/db")`; expect "crossOriginIsolated: false" and "Storage ready: opfs-sahpool". Click "Add one" twice → "Count: 2". `page.reload()` → "Count: 2". Expect the iframe's `src` to start with `https://www.youtube-nocookie.com/embed/`.
   - `export produces a SQLite file`: click "Export backup", then `download.path()`. The first 16 bytes equal `"SQLite format 3\u0000"`.
   - `second tab reports locked storage`: with the first page open and ready, open `context.newPage()` at the same URL → it shows the "open in another tab" message within 7 s. The first page still shows "Count: 2".
-- [ ] **Step 3: Run the tests.** Expected: FAIL.
-- [ ] **Step 4: Implement** the protocol, worker, client, dialect and page per the Interfaces block. The worker opens the DB on the first `open` request. Typecheck the worker under `tsconfig.worker.json`.
-- [ ] **Step 5: Run the tests.** `npm test && npx playwright test tests/e2e/db-spike.spec.ts`. Expected: PASS.
+- [x] **Step 3: Run the tests.** Expected: FAIL.
+- [x] **Step 4: Implement** the protocol, worker, client, dialect and page per the Interfaces block. The worker opens the DB on the first `open` request. Typecheck the worker under `tsconfig.worker.json`.
+- [x] **Step 5: Run the tests.** `npm test && npx playwright test tests/e2e/db-spike.spec.ts`. Expected: PASS.
   - If SAH pool init fails **without** COOP/COEP: record the exact error and **stop**. That outcome decides ADR-0001 (Dexie fallback), so don't add headers as a workaround.
-- [ ] **Step 6: Manual check** on the preview build in Firefox (and Safari, if available): the same flow. Note the results for the ADR.
-- [ ] **Step 7: Commit.** `git commit -m "Spike SQLite-wasm SAH pool storage with Kysely dialect"`
+- [ ] **Step 6: Manual check** (owner TODO: not possible in the cloud session; see ADR-0001) on the preview build in Firefox (and Safari, if available): the same flow. Note the results for the ADR.
+- [x] **Step 7: Commit.** `git commit -m "Spike SQLite-wasm SAH pool storage with Kysely dialect"`
 
 ---
 
