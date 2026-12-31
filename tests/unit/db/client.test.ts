@@ -4,6 +4,7 @@ import {
   DbError,
   OPEN_RETRY_DELAY_MS,
   OPEN_TIMEOUT_MS,
+  PERSIST_WAIT_MS,
 } from "../../../src/db/client";
 import type { DbRequest, DbResponse } from "../../../src/db/protocol";
 
@@ -84,27 +85,36 @@ describe("createDbClient", () => {
     expect(seen[0]).toMatchObject({ op: "query", sql: "select ? as n", params: [1] });
   });
 
-  it("does not time out open when persist() answers after the open timeout", async () => {
+  const openingWorker = () =>
+    fakeWorker((req) => ({
+      id: req.id,
+      ok: true,
+      result: { sqliteVersion: "3.55.0", vfs: "opfs-sahpool" },
+    }));
+  const stubPersist = (persist: () => Promise<boolean>) =>
+    vi.stubGlobal("navigator", { storage: { persist } });
+
+  it("stops waiting for a persist() that never answers and reports not persisted", async () => {
     vi.useFakeTimers();
-    // Firefox can hold persist() on a permission prompt for longer than the open timeout.
-    vi.stubGlobal("navigator", {
-      storage: {
-        persist: () =>
-          new Promise<boolean>((resolve) =>
-            setTimeout(() => resolve(true), OPEN_TIMEOUT_MS + 1000),
-          ),
-      },
-    });
-    const client = createDbClient(
-      fakeWorker((req) => ({
-        id: req.id,
-        ok: true,
-        result: { sqliteVersion: "3.55.0", vfs: "opfs-sahpool" },
-      })),
-    );
-    const result = client.open().catch((e: unknown) => e);
-    await vi.advanceTimersByTimeAsync(OPEN_TIMEOUT_MS + 1000);
-    expect(await result).toEqual({ sqliteVersion: "3.55.0", vfs: "opfs-sahpool", persisted: true });
+    // Firefox can hold persist() on a permission prompt for as long as the learner ignores it.
+    stubPersist(() => new Promise<boolean>(() => {}));
+    let info: unknown;
+    void createDbClient(openingWorker())
+      .open()
+      .then((result) => (info = result));
+    await vi.advanceTimersByTimeAsync(PERSIST_WAIT_MS - 1);
+    expect(info).toBeUndefined();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(info).toEqual({ sqliteVersion: "3.55.0", vfs: "opfs-sahpool", persisted: false });
+  });
+
+  it("reports persisted when persist() answers within the wait", async () => {
+    vi.useFakeTimers();
+    stubPersist(() => new Promise<boolean>((resolve) => setTimeout(() => resolve(true), 10)));
+    const result = createDbClient(openingWorker()).open();
+    await vi.advanceTimersByTimeAsync(10);
+    await expect(result).resolves.toMatchObject({ persisted: true });
+    expect(vi.getTimerCount()).toBe(0);
   });
 
   const opened = (req: DbRequest): DbResponse => ({

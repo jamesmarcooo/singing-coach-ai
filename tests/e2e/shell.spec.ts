@@ -91,12 +91,19 @@ test("second tab of the app shows locked message", async ({ page, context }) => 
   await second.goto("/");
   await expect(second.getByText(en.dbLocked)).toBeVisible({ timeout: 7000 });
   await expect(second.getByRole("button")).toHaveCount(0);
+  expect(await redElements(second)).toEqual([]);
   await second.close();
 
-  // The first tab still works and its data is intact.
+  // The first tab's data is intact, and it can still write without a reload.
   expect(await page.evaluate(() => window.__scai!.repo!.settings.get("firstRunDoneAt"))).toBe(
     "2026-12-31T10:00:00Z",
   );
+  const written = await page.evaluate(async () => {
+    const { settings } = window.__scai!.repo!;
+    await settings.set("timbre", "pure");
+    return settings.get("timbre");
+  });
+  expect(written).toBe("pure");
   await page.getByRole("button", { name: en.letsStart }).click();
   await expect(heading(page, en.micCheckTitle)).toBeVisible();
 });

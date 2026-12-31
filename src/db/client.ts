@@ -4,6 +4,8 @@ import type { DbErrorCode, DbRequest, DbResponse, OpenInfo, QueryOut } from "./p
 export const OPEN_TIMEOUT_MS = 5000;
 /** Pause before the one retry of a failed open (ADR-0001, reload race). */
 export const OPEN_RETRY_DELAY_MS = 300;
+/** How long open() waits for persist() before answering "not persisted". */
+export const PERSIST_WAIT_MS = 500;
 
 export class DbError extends Error {
   constructor(
@@ -19,7 +21,8 @@ export interface DbClient {
   /**
    * Opens the database, then asks for persistent storage. A first "init-failed" answer is retried
    * once after 300 ms. Rejects with DbError("init-timeout") if the worker has not answered within
-   * 5000 ms, and terminates the worker (the persist() request is not timed).
+   * 5000 ms, and terminates the worker. persist() is not part of that timeout: open() waits at most
+   * 500 ms for it, then reports `persisted: false` and leaves the request running.
    */
   open(): Promise<OpenInfo & { persisted: boolean }>;
   query(sql: string, params?: readonly unknown[]): Promise<QueryOut>;
@@ -35,6 +38,20 @@ async function requestPersistence(): Promise<boolean> {
     return (await globalThis.navigator?.storage?.persist?.()) ?? false;
   } catch {
     return false;
+  }
+}
+
+/** A permission prompt (Firefox) must not hold up the app: stop waiting after PERSIST_WAIT_MS. */
+async function requestPersistenceWithinBudget(): Promise<boolean> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const budget = new Promise<boolean>((resolve) => {
+    timer = setTimeout(() => resolve(false), PERSIST_WAIT_MS);
+  });
+  try {
+    // requestPersistence() never rejects, so losing the race leaves nothing unhandled.
+    return await Promise.race([requestPersistence(), budget]);
+  } finally {
+    clearTimeout(timer);
   }
 }
 
@@ -114,9 +131,8 @@ export function createDbClient(
       } finally {
         openPending = false;
       }
-      // Outside the timeout: persist() can wait on a permission prompt (Firefox), and a slow
-      // answer must not be reported as "storage locked".
-      const persisted = await requestPersistence();
+      // Outside the open timeout: a slow persist() answer must not be reported as "storage locked".
+      const persisted = await requestPersistenceWithinBudget();
       return { ...info, persisted };
     },
     query(sql, params = []) {
