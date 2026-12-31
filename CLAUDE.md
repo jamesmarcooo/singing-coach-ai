@@ -65,13 +65,17 @@ Typical loop for each plan task:
 
 ## Commands
 
-These are planned; update this section once the week-1 scaffold lands.
-
 ```bash
 npm install
 npm run dev          # Vite dev server (mic needs localhost or HTTPS)
-npm test             # Vitest unit + property tests
+npm test             # Vitest unit, property, accuracy and heap tests
 npm run test:e2e     # Playwright (Chromium, fake mic input)
-npm run lint && npm run typecheck
-npm run build        # static build for GitHub Pages
+npm run lint
+npm run typecheck
+npm run format       # Prettier write
+npm run build        # static build (GitHub Pages sets BASE_PATH)
+npm run preview      # serve the built dist/
+npm run fixtures     # generate synthetic test WAVs
 ```
+
+In a container with a preinstalled Chromium: `PW_CHROMIUM_PATH=<path to chromium> npm run test:e2e -- --trace off`.

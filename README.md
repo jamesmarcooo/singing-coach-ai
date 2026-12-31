@@ -9,3 +9,14 @@ vocal range test, live pitch training, ear training, song practice and karaoke s
 - MIT licensed.
 
 Status: **design phase**. See the spec in `docs/superpowers/specs/`.
+
+## Run locally
+
+Needs Node 22 (>=22.12).
+
+```bash
+npm install
+npm run dev
+```
+
+Then open http://localhost:5173 (the mic works on localhost).

@@ -577,7 +577,7 @@
 **Interfaces:**
 - Consumes: CI evidence from Tasks 6, 9 and 10 (accuracy table, latency report, storage e2e results and the manual browser notes).
 
-- [ ] **Step 1: Add the deploy job.**
+- [x] **Step 1: Add the deploy job.**
   - Runs on `push` to `main` only, after the test job passes.
   - Builds with `BASE_PATH=/singing-coach-ai/`.
   - Uses `actions/configure-pages`, `actions/upload-pages-artifact` (path `dist`) and `actions/deploy-pages`.
@@ -586,7 +586,7 @@
   - **ADR-0001 (storage):** Context (D5, no COOP/COEP, YouTube); Decision (keep the SQLite-wasm SAH pool, or switch to Dexie); Evidence (Task 10 tests, the browsers checked, behaviour with two tabs); Consequences (one-tab rule, backup flow).
   - **ADR-0002 (live pitch engine):** parameters as built; the Task 6 accuracy table; the Task 9 latency report; known limits (Bluetooth, Safari).
   - Status for both: Accepted.
-- [ ] **Step 3: Update the docs.**
+- [x] **Step 3: Update the docs.**
   - `CLAUDE.md` Commands: replace "planned" with the real scripts, including `npm run fixtures`.
   - `README.md`: Node 22, `npm install`, `npm run dev`, then open `http://localhost:5173` (the mic works on localhost).
 - [ ] **Step 4: Verify the deployment.** After merging to `main`, the Actions run is green, and `https://jamesmarcooo.github.io/singing-coach-ai/` loads. With a real mic and headphones, press Start, sing, and see the line move with a correct note name. `#/spike/db` shows "Storage ready".
