@@ -110,15 +110,15 @@
 
 - `0001_core` contains exactly the spec §8.1 DDL for `schema_migrations`, `settings`, `profile`, `session`, `attempt`, `note_event`, `pitch_trace`, `note_stats`, `range_result` and `baseline`, plus their indexes. Song tables (`song_override`, `user_song`, `chart`, `media_source`, `taste_*`, `recommendation_log`) and `coach_summary` come in later weeks' migrations.
 
-- [ ] **Step 1: Write the failing tests.**
+- [x] **Step 1: Write the failing tests.**
   - `migrates an empty database to v1`: `migrate()` returns `{ from: 0, to: 1 }`; `sqlite_master` lists the 10 tables; `schema_migrations` has one row with version 1.
   - `is idempotent`: a second `migrate()` returns `{ from: 1, to: 1 }` and changes nothing.
   - `runs each migration in one transaction`: a migration whose second statement is invalid SQL leaves `schemaVersion() === 0` and creates no tables (use a test-only migrations list via an optional `migrations` parameter).
   - `enforces foreign keys`: `PRAGMA foreign_keys = ON` is set by `migrate`. Deleting a `session` cascades to its `attempt` rows.
-- [ ] **Step 2: Run the tests.** `npx vitest run tests/unit/db/migrate.test.ts`. Expected: FAIL.
-- [ ] **Step 3: Implement** the DDL, the types, the runner (one Kysely transaction per migration, recording `applied_at` as an ISO string) and the Node client (wraps an in-memory `oo1.DB`, mapping to `QueryOut`).
-- [ ] **Step 4: Run the tests.** Expected: PASS.
-- [ ] **Step 5: Commit.** `git commit -m "Add schema v1 migrations and an in-memory SQLite test client"`
+- [x] **Step 2: Run the tests.** `npx vitest run tests/unit/db/migrate.test.ts`. Expected: FAIL.
+- [x] **Step 3: Implement** the DDL, the types, the runner (one Kysely transaction per migration, recording `applied_at` as an ISO string) and the Node client (wraps an in-memory `oo1.DB`, mapping to `QueryOut`).
+- [x] **Step 4: Run the tests.** Expected: PASS.
+- [x] **Step 5: Commit.** `git commit -m "Add schema v1 migrations and an in-memory SQLite test client"`
 
 ---
 
