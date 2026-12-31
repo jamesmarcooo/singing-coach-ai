@@ -8,7 +8,15 @@ import sqlite3InitModule, {
   type SAHPoolUtil,
   type Sqlite3Static,
 } from "@sqlite.org/sqlite-wasm";
-import type { DbErrorCode, DbRequest, DbResponse, OpenInfo, QueryOut } from "./protocol";
+import { inspectDb } from "./inspect";
+import type {
+  DbErrorCode,
+  DbRequest,
+  DbResponse,
+  InspectOut,
+  OpenInfo,
+  QueryOut,
+} from "./protocol";
 
 const DB_FILE = "/scai.sqlite3";
 const VFS_NAME = "scai";
@@ -109,6 +117,16 @@ async function importBytes(bytes: Uint8Array): Promise<null> {
   return null;
 }
 
+/** Reads an in-memory copy of the bytes; the file in the pool is not involved. */
+function inspectBytes(bytes: Uint8Array): InspectOut {
+  const { sqlite3 } = requireOpen();
+  try {
+    return inspectDb(sqlite3, bytes);
+  } catch (err) {
+    throw new OpError("query-failed", errorMessage(err));
+  }
+}
+
 async function handle(req: DbRequest): Promise<DbResponse> {
   try {
     switch (req.op) {
@@ -120,6 +138,8 @@ async function handle(req: DbRequest): Promise<DbResponse> {
         return { id: req.id, ok: true, result: exportBytes() };
       case "import":
         return { id: req.id, ok: true, result: await importBytes(req.bytes) };
+      case "inspect":
+        return { id: req.id, ok: true, result: inspectBytes(req.bytes) };
     }
   } catch (err) {
     if (err instanceof OpError) {

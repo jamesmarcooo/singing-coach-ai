@@ -12,6 +12,7 @@ import { redirect } from "./navigate";
 import { RepoProvider, useRepo } from "./RepoProvider";
 import { Home } from "./screens/Home";
 import { LivePitch } from "./screens/LivePitch";
+import { Settings } from "./screens/Settings";
 import { Welcome } from "./screens/Welcome";
 
 // Lazy, so the storage spike stays out of the main bundle (ADR-0001).
@@ -27,7 +28,7 @@ const routes: Record<string, ComponentType> = {
   "#/": Home,
   "#/welcome": Welcome,
   "#/practice": LivePitch,
-  "#/settings": stub(en.settingsTitle),
+  "#/settings": Settings,
   "#/mic-check": stub(en.micCheckTitle),
   "#/warmup": stub(en.warmupTitle),
   "#/baseline": stub(en.baselineTitle),

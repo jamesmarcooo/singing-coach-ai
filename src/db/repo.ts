@@ -1,9 +1,12 @@
 // The app's only way to stored data: UI and domain code use `Repo`, never SQL or Kysely.
 import { Kysely, sql } from "kysely";
+import { BackupError } from "./backup-error";
 import type { DbClient } from "./client";
 import { WorkerSqliteDialect } from "./kysely-dialect";
-import { migrate } from "./migrate";
+import { migrate, MIGRATIONS } from "./migrate";
 import type { DB, ProfileTable } from "./schema";
+
+export { BackupError };
 
 export type Level = "L0" | "L1" | "L2" | "L3" | "L4" | "L5";
 export type Settings = {
@@ -80,11 +83,39 @@ export interface Repo {
     latestCompleted(): Promise<Baseline | null>;
   };
   exportBackup(): Promise<Uint8Array>;
-  /** Replaces all stored data with the backup. */
+  /**
+   * Replaces all stored data with the backup. Rejects with BackupError, leaving the data as it
+   * is, if the file isn't a backup this version of the app can read.
+   */
   importBackup(bytes: Uint8Array): Promise<void>;
 }
 
 const now = () => new Date().toISOString();
+
+/** The first 16 bytes of every SQLite database file. */
+const SQLITE_HEADER = "SQLite format 3\0";
+
+async function checkBackup(client: Pick<DbClient, "inspectBytes">, bytes: Uint8Array) {
+  if (String.fromCharCode(...bytes.subarray(0, SQLITE_HEADER.length)) !== SQLITE_HEADER) {
+    throw new BackupError("not-sqlite");
+  }
+  let version: number | null;
+  try {
+    ({ schemaVersion: version } = await client.inspectBytes(bytes));
+  } catch {
+    throw new BackupError("corrupt");
+  }
+  if (version === null || version < 1) throw new BackupError("corrupt");
+  if (version > MIGRATIONS.at(-1)!.version) throw new BackupError("newer-schema");
+}
+
+function parseSetting(json: string): unknown {
+  try {
+    return JSON.parse(json);
+  } catch {
+    return undefined;
+  }
+}
 
 function toProfile(row: Omit<ProfileTable, "level"> & { level: string }): Profile {
   return {
@@ -113,7 +144,7 @@ function toProfileColumns(patch: Partial<Profile>) {
 
 /** Migrates the database, then returns the repository over it. Call once per client. */
 export async function createSqliteRepo(
-  client: Pick<DbClient, "query" | "exportBytes" | "importBytes">,
+  client: Pick<DbClient, "query" | "exportBytes" | "importBytes" | "inspectBytes">,
 ): Promise<Repo> {
   const db = new Kysely<DB>({ dialect: new WorkerSqliteDialect(client) });
   await migrate(db);
@@ -131,7 +162,7 @@ export async function createSqliteRepo(
           .select("value")
           .where("key", "=", key)
           .executeTakeFirst();
-        return row ? (JSON.parse(row.value) as Settings[K]) : undefined;
+        return row ? (parseSetting(row.value) as Settings[K] | undefined) : undefined;
       },
       async set(key, value) {
         if (value === undefined) {
@@ -293,16 +324,19 @@ export async function createSqliteRepo(
     // Export and import go around Kysely, so they hold its connection: no transaction can then be
     // half-way through while the file is read or replaced.
     exportBackup: () => db.connection().execute(() => client.exportBytes()),
-    importBackup(bytes) {
-      return db.connection().execute(async (conn) => {
-        // Task 4 validates the file (BackupError, inspect op) before anything is replaced.
+    async importBackup(bytes) {
+      await checkBackup(client, bytes);
+      await db.connection().execute(async (conn) => {
         try {
           await client.importBytes(bytes);
-        } finally {
-          // Even a failed import reopens the file, which turns foreign keys off again;
-          // migrating also upgrades an older backup.
-          await migrate(conn);
+        } catch (err) {
+          // Even a failed import reopens the file, which turns foreign keys off again. If
+          // migrating fails too, the import error is still the one to report.
+          await migrate(conn).catch(() => {});
+          throw err;
         }
+        // Turns foreign keys on for the new connection, and upgrades an older backup.
+        await migrate(conn);
       });
     },
   };

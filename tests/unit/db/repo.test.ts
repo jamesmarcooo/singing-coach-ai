@@ -43,6 +43,11 @@ describe("settings", () => {
     ]);
   });
 
+  it("a malformed stored value reads as unset", async () => {
+    await client.query("INSERT INTO settings (key, value) VALUES ('timbre', 'not json{')");
+    expect(await repo.settings.get("timbre")).toBeUndefined();
+  });
+
   it("setting undefined removes the value", async () => {
     await repo.settings.set("micDeviceId", "abc");
     await repo.settings.set("micDeviceId", undefined);
@@ -211,22 +216,11 @@ describe("backup", () => {
     expect(await foreignKeys()).toBe(1);
   });
 
-  it("upgrades an older backup", async () => {
-    const older = await createNodeSqliteClient();
-    await older.query("CREATE TABLE spike_counter (id INTEGER PRIMARY KEY)");
-    const bytes = await older.exportBytes();
-    older.close();
-
-    await repo.importBackup(bytes);
-
-    await repo.settings.set("timbre", "pure");
-    expect(await repo.settings.get("timbre")).toBe("pure");
-  });
-
   it("keeps foreign keys on when the client fails to import", async () => {
     const failing = await createSqliteRepo({
       query: (sql, params) => client.query(sql, params),
       exportBytes: () => client.exportBytes(),
+      inspectBytes: (bytes) => client.inspectBytes(bytes),
       async importBytes() {
         // Like the worker: a failed import still reopens the connection, resetting pragmas.
         await client.query("PRAGMA foreign_keys = OFF");
@@ -234,7 +228,8 @@ describe("backup", () => {
       },
     });
 
-    await expect(failing.importBackup(new Uint8Array())).rejects.toThrow("import failed");
+    const bytes = await repo.exportBackup();
+    await expect(failing.importBackup(bytes)).rejects.toThrow("import failed");
 
     expect(await foreignKeys()).toBe(1);
   });

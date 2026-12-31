@@ -1,10 +1,11 @@
 // In-memory stand-in for the DB worker (src/db/worker.ts), so DB code can be tested in Node.
 import sqlite3InitModule, { type Database, type Sqlite3Static } from "@sqlite.org/sqlite-wasm";
 import type { DbClient } from "../../src/db/client";
+import { deserializeDb, inspectDb } from "../../src/db/inspect";
 import type { QueryClient } from "../../src/db/kysely-dialect";
 
 export type NodeSqliteClient = QueryClient &
-  Pick<DbClient, "exportBytes" | "importBytes"> & { close(): void };
+  Pick<DbClient, "exportBytes" | "importBytes" | "inspectBytes"> & { close(): void };
 
 let loading: Promise<Sqlite3Static> | null = null;
 
@@ -30,20 +31,14 @@ export async function createNodeSqliteClient(): Promise<NodeSqliteClient> {
       return sqlite3.capi.sqlite3_js_db_export(db.pointer!);
     },
     async importBytes(bytes) {
-      // A new connection, as in the worker, so per-connection pragmas reset.
-      const next = new sqlite3.oo1.DB(":memory:");
-      const rc = sqlite3.capi.sqlite3_deserialize(
-        next.pointer!,
-        "main",
-        sqlite3.wasm.allocFromTypedArray(bytes),
-        bytes.byteLength,
-        bytes.byteLength,
-        // SQLite owns the copy from here: it may grow it, and frees it on close.
-        sqlite3.capi.SQLITE_DESERIALIZE_FREEONCLOSE | sqlite3.capi.SQLITE_DESERIALIZE_RESIZEABLE,
-      );
-      next.checkRc(rc);
+      // A new connection, as in the worker, so per-connection pragmas reset. The live database
+      // stays open until the new one is ready.
+      const next = deserializeDb(sqlite3, bytes);
       db.close();
       db = next;
+    },
+    async inspectBytes(bytes) {
+      return inspectDb(sqlite3, bytes);
     },
     close() {
       db.close();

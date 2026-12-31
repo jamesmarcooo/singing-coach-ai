@@ -1,5 +1,12 @@
 // Main-thread client for the DB worker: a typed request/response wrapper over postMessage.
-import type { DbErrorCode, DbRequest, DbResponse, OpenInfo, QueryOut } from "./protocol";
+import type {
+  DbErrorCode,
+  DbRequest,
+  DbResponse,
+  InspectOut,
+  OpenInfo,
+  QueryOut,
+} from "./protocol";
 
 export const OPEN_TIMEOUT_MS = 5000;
 /** Pause before the one retry of a failed open (ADR-0001, reload race). */
@@ -28,6 +35,8 @@ export interface DbClient {
   query(sql: string, params?: readonly unknown[]): Promise<QueryOut>;
   exportBytes(): Promise<Uint8Array>;
   importBytes(bytes: Uint8Array): Promise<void>;
+  /** Reads the schema version of backup bytes; the app's database is not touched. */
+  inspectBytes(bytes: Uint8Array): Promise<InspectOut>;
 }
 
 type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
@@ -143,6 +152,9 @@ export function createDbClient(
     },
     async importBytes(bytes) {
       await send<null>({ op: "import", bytes });
+    },
+    inspectBytes(bytes) {
+      return send<InspectOut>({ op: "inspect", bytes });
     },
   };
 }
