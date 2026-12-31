@@ -485,11 +485,11 @@
   5. Set the gain back to 0, wait 300 ms, and repeat.
   - p50/p95 use nearest-rank.
 
-- [ ] **Step 1: Write the failing e2e test.** `pipeline latency p95 ≤ 30 ms`: `goto("/?debug=1")`, then `const r = await page.evaluate(() => window.__scai.measureLatency())`. Assert `r.trials === 20` and `r.pipelineMs.p95 <= 30`. `console.log` the report; it's the evidence for ADR-0002.
-- [ ] **Step 2: Run it.** Expected: FAIL (`measureLatency` is undefined).
-- [ ] **Step 3: Implement** `measurePipelineLatency` and wire it into the debug hook.
-- [ ] **Step 4: Run it.** Expected: PASS, with the report printed. If p95 > 30 ms, **don't raise the threshold**: report the numbers, and `architect` decides (e.g. hop 128, or dropping the median for display).
-- [ ] **Step 5: Commit.** `git commit -m "Add pipeline latency probe and CI gate"`
+- [x] **Step 1: Write the failing e2e test.** `pipeline latency p95 ≤ 30 ms`: `goto("/?debug=1")`, then `const r = await page.evaluate(() => window.__scai.measureLatency())`. Assert `r.trials === 20` and `r.pipelineMs.p95 <= 30`. `console.log` the report; it's the evidence for ADR-0002.
+- [x] **Step 2: Run it.** Expected: FAIL (`measureLatency` is undefined).
+- [x] **Step 3: Implement** `measurePipelineLatency` and wire it into the debug hook.
+- [x] **Step 4: Run it.** Expected: PASS, with the report printed. If p95 > 30 ms, **don't raise the threshold**: report the numbers, and `architect` decides (e.g. hop 128, or dropping the median for display).
+- [x] **Step 5: Commit.** `git commit -m "Add pipeline latency probe and CI gate"`
 
 ---
 

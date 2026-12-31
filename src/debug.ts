@@ -1,7 +1,11 @@
 /** Debug hooks, enabled only by `?debug=1` (used by the e2e tests). */
 import type { AudioEngine } from "./audio/engine";
+import type { LatencyReport } from "./audio/latency-probe";
 
-export type ScaiDebug = { engine: AudioEngine };
+export type ScaiDebug = {
+  engine: AudioEngine;
+  measureLatency: () => Promise<LatencyReport>;
+};
 
 declare global {
   interface Window {
