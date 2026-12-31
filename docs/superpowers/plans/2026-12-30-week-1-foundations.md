@@ -90,28 +90,28 @@
   - `App` renders a heading "Singing Coach" and a `<main>` routed by `location.hash`;
   - Playwright projects with fake-mic support via `test.use({ launchOptions })`.
 
-- [ ] **Step 1: Initialise the project.**
+- [x] **Step 1: Initialise the project.**
   - Dependencies: `react@19 react-dom@19 pitchy@4.1 @sqlite.org/sqlite-wasm@3.55.0-build1 kysely@0.29`.
   - Dev dependencies: `vite@8 @vitejs/plugin-react@6 typescript@~6.0.3 vitest@5 @playwright/test@1.66 eslint@10 @eslint/js typescript-eslint@8 eslint-plugin-react-hooks@7 globals prettier@3 @types/react @types/react-dom @types/node @types/audioworklet tsx`.
   - Set `"type": "module"` and `"engines": { "node": ">=22.12" }`.
-- [ ] **Step 2: Configure TypeScript.**
+- [x] **Step 2: Configure TypeScript.**
   - Three configs:
     - `tsconfig.json`: `strict`, `noUncheckedIndexedAccess`, `lib: ["ES2022","DOM","DOM.Iterable"]`, `types: ["vite/client"]`; excludes `src/audio/worklet/**` and `src/db/worker.ts`.
     - `tsconfig.worklet.json`: `lib: ["ES2022"]`, `types: ["audioworklet"]`; includes `src/audio/worklet/**` and `src/audio/pitch-core.ts`.
     - `tsconfig.worker.json`: `lib: ["ES2022","WebWorker"]`; includes `src/db/worker.ts` and `src/db/protocol.ts`.
   - `typecheck` = `tsc -p tsconfig.json --noEmit && tsc -p tsconfig.worklet.json --noEmit && tsc -p tsconfig.worker.json --noEmit`.
-- [ ] **Step 3: Configure Vite.**
+- [x] **Step 3: Configure Vite.**
   - `base: process.env.BASE_PATH ?? "/"`, `plugins: [react()]`, `worker: { format: "es" }`, `optimizeDeps: { exclude: ["@sqlite.org/sqlite-wasm"] }`.
   - `test: { include: ["tests/unit/**/*.test.ts", "tests/accuracy/**/*.test.ts"], environment: "node" }`.
   - **Do not** set `server.headers` or `preview.headers`.
-- [ ] **Step 4: Configure ESLint and Prettier.**
+- [x] **Step 4: Configure ESLint and Prettier.**
   - ESLint flat config: `@eslint/js` recommended + `typescript-eslint` recommended + `react-hooks` recommended.
   - Prettier: `{ "printWidth": 100, "singleQuote": false }`.
-- [ ] **Step 5: Configure Playwright.**
+- [x] **Step 5: Configure Playwright.**
   - `webServer: { command: "npm run build && npm run preview -- --port 4173 --strictPort", url: "http://localhost:4173" }`, `use.baseURL` to match.
   - One project, `chromium`, with `permissions: ["microphone"]` and `launchOptions.args: ["--autoplay-policy=no-user-gesture-required"]`, so an `AudioContext` created without a click still runs. Files that need a fake mic extend these args.
   - `globalSetup: "./tools/gen-fixtures/generate.ts"`. Create it now as `export default async function () {}`; Task 3 fills it in.
-- [ ] **Step 6: Write the smoke tests.**
+- [x] **Step 6: Write the smoke tests.**
   - `tests/unit/smoke.test.ts`: `expect(1 + 1).toBe(2)`.
   - `tests/e2e/smoke.spec.ts`:
 
@@ -123,9 +123,9 @@
     });
     ```
 
-- [ ] **Step 7: Run all checks.** `npm run lint && npm run typecheck && npm test && npx playwright install chromium && npm run test:e2e`. Expected: all pass, with 1 unit and 1 e2e test.
-- [ ] **Step 8: Write the CI workflow.** `.github/workflows/ci.yml` runs on pull requests and pushes to `main`, Node 22 with npm cache: `npm ci` → `lint` → `typecheck` → `test` → `npx playwright install --with-deps chromium` → `test:e2e`. Upload `playwright-report/` on failure.
-- [ ] **Step 9: Commit.** `git commit -m "Scaffold Vite + React + TS app with lint, tests and CI"`
+- [x] **Step 7: Run all checks.** `npm run lint && npm run typecheck && npm test && npx playwright install chromium && npm run test:e2e`. Expected: all pass, with 1 unit and 1 e2e test.
+- [x] **Step 8: Write the CI workflow.** `.github/workflows/ci.yml` runs on pull requests and pushes to `main`, Node 22 with npm cache: `npm ci` → `lint` → `typecheck` → `test` → `npx playwright install --with-deps chromium` → `test:e2e`. Upload `playwright-report/` on failure.
+- [x] **Step 9: Commit.** `git commit -m "Scaffold Vite + React + TS app with lint, tests and CI"`
 
 ---
 
