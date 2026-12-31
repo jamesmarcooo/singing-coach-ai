@@ -5,12 +5,14 @@ import { measurePipelineLatency } from "./audio/latency-probe";
 import { createToneGenerator } from "./audio/tone";
 import { isDebugMode } from "./debug";
 import { App } from "./ui/App";
+import { appMicSettings } from "./ui/mic-settings";
 
 if (isDebugMode()) {
   window.__scai = {
     engine: audioEngine,
     measureLatency: () => measurePipelineLatency(audioEngine),
     tone: createToneGenerator(audioEngine),
+    settings: appMicSettings,
   };
 }
 

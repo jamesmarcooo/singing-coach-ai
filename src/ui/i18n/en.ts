@@ -28,6 +28,22 @@ export const en = {
   arrowDown: "↓",
   /** Listening cue while running but no note has been heard for a moment. */
   noReading: 'Listening… hum or sing "ah".',
+  micCheckTitle: "Mic check",
+  micCheckStart: "Start mic check",
+  micCheckLevel: "Say something: the bar should move.",
+  micCheckQuiet: "Now stay quiet for 2 seconds…",
+  micCheckNoisy:
+    "It's a bit noisy here. Headphones and a quieter spot will help, but you can carry on.",
+  micCheckGood: "Sounds good.",
+  micCheckHeadphones: "Tip: wired earphones work best, and you'll need them for songs later.",
+  micDeviceLabel: "Microphone",
+  /** Shown for a mic the browser lists without a name. */
+  micDeviceFallback: (n: number) => `Microphone ${n}`,
+  /** Label for the level meter (assistive tech). */
+  micLevelLabel: "Mic level",
+  continue: "Continue",
+  tryAgain: "Try again",
+  warmupTitle: "Warm-up",
   dbSpike: {
     title: "Storage spike",
     crossOriginIsolated: (value: boolean) => `crossOriginIsolated: ${String(value)}`,

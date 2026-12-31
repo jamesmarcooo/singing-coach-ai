@@ -1,0 +1,173 @@
+import { fileURLToPath } from "node:url";
+import { chromium, expect, test, type Page } from "@playwright/test";
+import { en } from "../../src/ui/i18n/en";
+import { chromiumLaunchOptions } from "./support/launch";
+// Brings the typed `window.__scai` global into scope.
+import type {} from "../../src/debug";
+
+const wav = (name: string) =>
+  fileURLToPath(new URL(`../fixtures/generated/${name}`, import.meta.url));
+
+const fakeMic = (file: string) =>
+  chromiumLaunchOptions([
+    "--use-fake-ui-for-media-stream",
+    "--use-fake-device-for-media-stream",
+    `--use-file-for-fake-audio-capture=${wav(file)}`,
+  ]);
+
+test.use({ launchOptions: fakeMic("silence.wav") });
+
+const startButton = (page: Page) => page.getByRole("button", { name: en.micCheckStart });
+const continueButton = (page: Page) => page.getByRole("button", { name: en.continue });
+/** Level step (~3 s) plus the 2 s quiet measurement, with slack for a loaded machine. */
+const CHECK_TIMEOUT = 10_000;
+
+test("quiet room passes", async ({ page }) => {
+  await page.goto("/?debug=1#/mic-check");
+  await expect(page.getByRole("heading", { name: en.micCheckTitle })).toBeVisible();
+  await startButton(page).click();
+
+  await expect(page.getByText(en.micCheckLevel)).toBeVisible({ timeout: 3000 });
+  await expect(page.getByRole("meter", { name: en.micLevelLabel })).toBeVisible();
+  await expect(page.getByLabel(en.micDeviceLabel)).toBeVisible();
+  await expect(page.getByText(en.micCheckQuiet)).toBeVisible({ timeout: CHECK_TIMEOUT });
+
+  await expect(page.getByText(en.micCheckGood)).toBeVisible({ timeout: CHECK_TIMEOUT });
+  await expect(page.getByText(en.micCheckNoisy)).toHaveCount(0);
+  await expect(page.getByText(en.micCheckHeadphones)).toBeVisible();
+
+  const floor = await page.evaluate(() => window.__scai!.settings.get("noiseFloorDb"));
+  test.info().annotations.push({ type: "floor", description: String(floor) });
+  expect(floor).toBeDefined();
+  expect(floor!).toBeLessThanOrEqual(-100);
+
+  await continueButton(page).click();
+  await expect(page).toHaveURL(/#\/warmup$/);
+  await expect(page.getByRole("heading", { name: en.warmupTitle })).toBeVisible();
+  // Leaving the screen stops the mic.
+  await expect.poll(() => page.evaluate(() => window.__scai!.engine.running)).toBe(false);
+});
+
+// launchOptions can't change inside one file's worker, so this test opens its own browser.
+test("noisy room warns but continues", async ({ baseURL }) => {
+  const browser = await chromium.launch(fakeMic("tone-224hz.wav"));
+  try {
+    const context = await browser.newContext({ baseURL, permissions: ["microphone"] });
+    const page = await context.newPage();
+    await page.goto("/?debug=1#/mic-check");
+    await startButton(page).click();
+
+    await expect(page.getByText(en.micCheckNoisy)).toBeVisible({ timeout: CHECK_TIMEOUT });
+    await expect(page.getByText(en.micCheckGood)).toHaveCount(0);
+    await expect(continueButton(page)).toBeEnabled();
+
+    const floor = await page.evaluate(() => window.__scai!.settings.get("noiseFloorDb"));
+    expect(floor!).toBeGreaterThan(-45);
+
+    // The meter moves with the tone (rms ≈ −20 dBFS → ~78 %); no red anywhere on it.
+    const meter = page.getByRole("meter", { name: en.micLevelLabel });
+    await expect
+      .poll(async () => Number(await meter.getAttribute("aria-valuenow")))
+      .toBeGreaterThan(50);
+    const colour = await page
+      .getByTestId("level-bar")
+      .evaluate((el) => getComputedStyle(el).backgroundColor);
+    const m = /rgba?\((\d+),\s*(\d+),\s*(\d+)/.exec(colour)!;
+    const [r, g, b] = [Number(m[1]), Number(m[2]), Number(m[3])];
+    expect(r > 180 && g < 100 && b < 100, `level colour ${colour}`).toBe(false);
+
+    await continueButton(page).click();
+    await expect(page).toHaveURL(/#\/warmup$/);
+  } finally {
+    await browser.close();
+  }
+});
+
+test("mic loss during check shows guidance", async ({ page }) => {
+  await page.goto("/?debug=1#/mic-check");
+  await startButton(page).click();
+  await expect(page.getByText(en.micCheckLevel)).toBeVisible({ timeout: 3000 });
+  await expect.poll(() => page.evaluate(() => window.__scai!.engine.running)).toBe(true);
+
+  await page.evaluate(() => {
+    const track = window.__scai!.engine.stream!.getAudioTracks()[0]!;
+    // What the browser does when the device goes away: the track stops and fires ended.
+    track.stop();
+    track.dispatchEvent(new Event("ended"));
+  });
+
+  await expect(page.getByText(en.micUnknown)).toBeVisible({ timeout: 2000 });
+  const tryAgain = page.getByRole("button", { name: en.tryAgain });
+  await expect(tryAgain).toBeEnabled();
+  await expect(page.getByText(en.micCheckLevel)).toHaveCount(0);
+
+  // "Try again" restarts the whole check, and it completes.
+  await tryAgain.click();
+  await expect(page.getByText(en.micCheckLevel)).toBeVisible({ timeout: 3000 });
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  await expect(page.getByText(en.micCheckGood)).toBeVisible({ timeout: CHECK_TIMEOUT });
+});
+
+test("mic loss during the quiet step shows guidance", async ({ page }) => {
+  await page.goto("/?debug=1#/mic-check");
+  await startButton(page).click();
+  await expect(page.getByText(en.micCheckQuiet)).toBeVisible({ timeout: CHECK_TIMEOUT });
+  await page.evaluate(() => window.__scai!.engine.context!.close());
+  await expect(page.getByText(en.micUnknown)).toBeVisible({ timeout: 2000 });
+  await expect(page.getByRole("button", { name: en.tryAgain })).toBeEnabled();
+  await expect(page.getByText(en.micCheckGood)).toHaveCount(0);
+  expect(await page.evaluate(() => window.__scai!.settings.get("noiseFloorDb"))).toBeUndefined();
+});
+
+test("denied shows guidance", async ({ page }) => {
+  await page.addInitScript(() => {
+    navigator.mediaDevices.getUserMedia = () =>
+      Promise.reject(new DOMException("", "NotAllowedError"));
+  });
+  await page.goto("/#/mic-check");
+  await startButton(page).click();
+  await expect(page.getByText(en.micDenied)).toBeVisible();
+  await expect(page.getByRole("button", { name: en.tryAgain })).toBeEnabled();
+  await expect(page.getByText(en.micCheckLevel)).toHaveCount(0);
+});
+
+test("device choice is saved and used next time", async ({ page }) => {
+  await page.goto("/?debug=1#/mic-check");
+  await startButton(page).click();
+  const select = page.getByLabel(en.micDeviceLabel);
+  await expect(select).toBeVisible({ timeout: 3000 });
+  await expect.poll(() => select.locator("option").count()).toBeGreaterThan(0);
+
+  const values = await select
+    .locator("option")
+    .evaluateAll((opts) => opts.map((o) => (o as HTMLOptionElement).value));
+  // Chromium's fake device list has more than one input; pick one that isn't selected.
+  expect(values.length).toBeGreaterThan(1);
+  const current = await select.inputValue();
+  const other = values.find((v) => v !== current)!;
+  await select.selectOption(other);
+
+  await expect
+    .poll(() => page.evaluate(() => window.__scai!.settings.get("micDeviceId")))
+    .toBe(other);
+  await expect.poll(() => page.evaluate(() => window.__scai!.engine.running)).toBe(true);
+  const used = await page.evaluate(
+    () => window.__scai!.engine.stream!.getAudioTracks()[0]!.getSettings().deviceId,
+  );
+  expect(used).toBe(other);
+  // The check still finishes on the new device.
+  await expect(page.getByText(en.micCheckGood)).toBeVisible({ timeout: CHECK_TIMEOUT });
+
+  // Leave and come back: the next check opens the saved device.
+  await page.evaluate(() => (window.location.hash = "#/warmup"));
+  await expect.poll(() => page.evaluate(() => window.__scai!.engine.running)).toBe(false);
+  await page.evaluate(() => (window.location.hash = "#/mic-check"));
+  await startButton(page).click();
+  await expect.poll(() => page.evaluate(() => window.__scai!.engine.running)).toBe(true);
+  expect(
+    await page.evaluate(
+      () => window.__scai!.engine.stream!.getAudioTracks()[0]!.getSettings().deviceId,
+    ),
+  ).toBe(other);
+  await expect(select).toHaveValue(other);
+});
