@@ -151,7 +151,7 @@
 - [x] **Step 1: Write the failing tests.** Use `toBeCloseTo(x, 6)` for floats.
   - `hzToMidi(440) → 69`, `hzToMidi(220) → 57`, `hzToMidi(82.4069) → 40`.
   - `midiToHz(60) → 261.6256 (±1e-4)`.
-  - `centsBetween(440, 220) → 1200`, `centsBetween(224, 220) → 31.196 (±1e-3)`.
+  - `centsBetween(440, 220) → 1200`, `centsBetween(224, 220) → 31.194 (±1e-3)`.
   - `foldCents(1250) → 50`, `foldCents(-700) → 500`, `foldCents(-1210) → -10`, `foldCents(600) → -600`.
   - `noteName(57) → "A3"`, `noteName(60) → "C4"`, `noteName(61) → "C#4"`, `noteName(57.4) → "A3"`, `noteName(57.6) → "A#3"`.
   - Feedback zones, with tol 50:
