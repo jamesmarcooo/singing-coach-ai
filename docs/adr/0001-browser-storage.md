@@ -62,9 +62,11 @@ Tests:
 - **Backup flow is required, not optional.** `storage.persist()` may not be granted, so eviction or "clear site data" can wipe progress (R10). The weekly backup reminder and last-backup indicator (D5) must ship; export is `pool.exportFile` → `singing-coach-backup.sqlite`.
 - **Production `Repo` follow-ups** (for the developer, when `SqliteRepo` is built):
   - On init timeout, `worker.terminate()` so a late-opening worker cannot keep holding the lock.
-  - Keep `worker.onerror` mapped to `init-failed`.
+  - Map a worker error to `init-failed` only while `open` is pending; after a successful open, map it to `query-failed`. Otherwise a worker crash would show the locked-elsewhere message.
   - Add an end-to-end test for import (`importBytes` → reload → data present); it is implemented but untested.
-  - Lazy-load the spike route (`React.lazy`): Kysely currently sits in the main bundle (index JS 219 KB → 382 KB).
+  - Lazy-load the spike route (`React.lazy`): Kysely currently sits in the main bundle (index JS about 218 KB to 382 KB).
+- **Reload race.** The SAH pool has a known race on reload: the old page's worker may not have released its handles when the new worker installs the VFS. The production `Repo` may retry `open` once, after a short delay, **without** `clearOnInit`, which keeps the no-wipe rule. The spike does not retry, and the Chromium e2e reload passed 3/3.
+- **Open timeout covers the worker open only.** `client.open()` applies the 5 s timeout to the worker open alone and calls `navigator.storage.persist()` afterwards: Firefox may prompt for persistence, and a slow answer must not look like a lock.
 - **Dexie fallback cost** stays low as long as all callers go through `Repo` and nothing outside `src/db/` touches SQL or Kysely directly.
 - Minor known limits: `numAffectedRows` is stale on SELECTs (unused by Kysely); `lastInsertRowid` loses precision above 2^53 (acceptable).
 
