@@ -267,7 +267,7 @@
   - Timbre radio buttons `soft` / `pure` (saved to settings).
   - "Delete all my data" is **not** in this week.
 
-- [ ] **Step 1: Write the failing tests.**
+- [x] **Step 1: Write the failing tests.**
   - Unit (Node client):
     - `rejects non-SQLite file` → `not-sqlite`, and existing rows are unchanged;
     - `rejects newer schema` (build a DB whose `schema_migrations` has version 99) → `newer-schema`, and existing rows are unchanged;
@@ -276,8 +276,8 @@
     - `export then import restores data`: profile `speakingMidi` 50 → export → upsert 60 → import the file → after reload it's 50;
     - `bad file shows message`: importing a `.txt` renamed `.sqlite` shows the `not-sqlite` copy;
     - `last backup shows after export`.
-- [ ] **Step 2: Run the tests.** Expected: FAIL. **Step 3: Implement.** **Step 4: Run the tests.** Expected: PASS.
-- [ ] **Step 5: Copy** (voice-coach approves):
+- [x] **Step 2: Run the tests.** Expected: FAIL. **Step 3: Implement.** **Step 4: Run the tests.** Expected: PASS.
+- [x] **Step 5: Copy** (voice-coach approves):
   - `exportBackup` "Export backup"; `importBackup` "Import backup"
   - `lastBackup(d)` "Last backup: {d}"; `noBackupYet` "No backup yet"
   - `importConfirm` "This replaces your current progress with the backup. Continue?"
@@ -285,7 +285,7 @@
   - `backupNewer` "That backup is from a newer version of the app. Update the app, then try again."
   - `backupCorrupt` "That backup couldn't be read. Your current progress is unchanged."
   - `timbreLabel` "Reference tone"; `timbreSoft` "Soft (voice-like)"; `timbrePure` "Pure"
-- [ ] **Step 6: Commit.** `git commit -m "Add settings screen with validated backup export and import"`
+- [x] **Step 6: Commit.** `git commit -m "Add settings screen with validated backup export and import"`
 
 ---
 
