@@ -391,14 +391,14 @@
   - Maps the `getUserMedia` errors `NotAllowedError` → `"denied"` and `NotFoundError` / `OverconstrainedError` → `"no-device"`, anything else → `"unknown"`.
   - `stop()` stops tracks, closes the context and resets the engine.
 
-- [ ] **Step 1: Write the failing e2e test.** `test.use({ launchOptions: { args: ["--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream", "--use-file-for-fake-audio-capture=<abs path>/tests/fixtures/generated/tone-224hz.wav"] } })`.
+- [x] **Step 1: Write the failing e2e test.** `test.use({ launchOptions: { args: ["--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream", "--use-file-for-fake-audio-capture=<abs path>/tests/fixtures/generated/tone-224hz.wav"] } })`.
   - Test `engine emits voiced A3 frames from the mic`: `goto("/?debug=1")`, then click a temporary `data-testid="debug-start"` button rendered only in debug mode, which calls `engine.start()`.
   - Evaluate: collect frames for 1500 ms through `window.__scai.engine.onFrame`.
   - Assert ≥ 100 frames, ≥ 50% voiced, the median voiced MIDI within 57.31 ± 0.15 (224 Hz), and `context.state === "running"`.
-- [ ] **Step 2: Run it.** `npx playwright test tests/e2e/engine.spec.ts`. Expected: FAIL.
-- [ ] **Step 3: Implement** the worklet and engine per the Interfaces block. Run `npm run typecheck`; the worklet must compile under `tsconfig.worklet.json`.
-- [ ] **Step 4: Run the e2e test.** Expected: PASS, against the production build (the Playwright `webServer` runs `build` + `preview`). This proves `?worker&url` bundles the worklet with pitchy inlined.
-- [ ] **Step 5: Commit.** `git commit -m "Add AudioWorklet pitch processor and AudioEngine"`
+- [x] **Step 2: Run it.** `npx playwright test tests/e2e/engine.spec.ts`. Expected: FAIL.
+- [x] **Step 3: Implement** the worklet and engine per the Interfaces block. Run `npm run typecheck`; the worklet must compile under `tsconfig.worklet.json`.
+- [x] **Step 4: Run the e2e test.** Expected: PASS, against the production build (the Playwright `webServer` runs `build` + `preview`). This proves `?worker&url` bundles the worklet with pitchy inlined.
+- [x] **Step 5: Commit.** `git commit -m "Add AudioWorklet pitch processor and AudioEngine"`
 
 ---
 
