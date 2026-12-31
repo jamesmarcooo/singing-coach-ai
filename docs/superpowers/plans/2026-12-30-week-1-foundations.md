@@ -90,28 +90,28 @@
   - `App` renders a heading "Singing Coach" and a `<main>` routed by `location.hash`;
   - Playwright projects with fake-mic support via `test.use({ launchOptions })`.
 
-- [ ] **Step 1: Initialise the project.**
+- [x] **Step 1: Initialise the project.**
   - Dependencies: `react@19 react-dom@19 pitchy@4.1 @sqlite.org/sqlite-wasm@3.55.0-build1 kysely@0.29`.
   - Dev dependencies: `vite@8 @vitejs/plugin-react@6 typescript@~6.0.3 vitest@5 @playwright/test@1.66 eslint@10 @eslint/js typescript-eslint@8 eslint-plugin-react-hooks@7 globals prettier@3 @types/react @types/react-dom @types/node @types/audioworklet tsx`.
   - Set `"type": "module"` and `"engines": { "node": ">=22.12" }`.
-- [ ] **Step 2: Configure TypeScript.**
+- [x] **Step 2: Configure TypeScript.**
   - Three configs:
     - `tsconfig.json`: `strict`, `noUncheckedIndexedAccess`, `lib: ["ES2022","DOM","DOM.Iterable"]`, `types: ["vite/client"]`; excludes `src/audio/worklet/**` and `src/db/worker.ts`.
     - `tsconfig.worklet.json`: `lib: ["ES2022"]`, `types: ["audioworklet"]`; includes `src/audio/worklet/**` and `src/audio/pitch-core.ts`.
     - `tsconfig.worker.json`: `lib: ["ES2022","WebWorker"]`; includes `src/db/worker.ts` and `src/db/protocol.ts`.
   - `typecheck` = `tsc -p tsconfig.json --noEmit && tsc -p tsconfig.worklet.json --noEmit && tsc -p tsconfig.worker.json --noEmit`.
-- [ ] **Step 3: Configure Vite.**
+- [x] **Step 3: Configure Vite.**
   - `base: process.env.BASE_PATH ?? "/"`, `plugins: [react()]`, `worker: { format: "es" }`, `optimizeDeps: { exclude: ["@sqlite.org/sqlite-wasm"] }`.
   - `test: { include: ["tests/unit/**/*.test.ts", "tests/accuracy/**/*.test.ts"], environment: "node" }`.
   - **Do not** set `server.headers` or `preview.headers`.
-- [ ] **Step 4: Configure ESLint and Prettier.**
+- [x] **Step 4: Configure ESLint and Prettier.**
   - ESLint flat config: `@eslint/js` recommended + `typescript-eslint` recommended + `react-hooks` recommended.
   - Prettier: `{ "printWidth": 100, "singleQuote": false }`.
-- [ ] **Step 5: Configure Playwright.**
+- [x] **Step 5: Configure Playwright.**
   - `webServer: { command: "npm run build && npm run preview -- --port 4173 --strictPort", url: "http://localhost:4173" }`, `use.baseURL` to match.
   - One project, `chromium`, with `permissions: ["microphone"]` and `launchOptions.args: ["--autoplay-policy=no-user-gesture-required"]`, so an `AudioContext` created without a click still runs. Files that need a fake mic extend these args.
   - `globalSetup: "./tools/gen-fixtures/generate.ts"`. Create it now as `export default async function () {}`; Task 3 fills it in.
-- [ ] **Step 6: Write the smoke tests.**
+- [x] **Step 6: Write the smoke tests.**
   - `tests/unit/smoke.test.ts`: `expect(1 + 1).toBe(2)`.
   - `tests/e2e/smoke.spec.ts`:
 
@@ -123,9 +123,9 @@
     });
     ```
 
-- [ ] **Step 7: Run all checks.** `npm run lint && npm run typecheck && npm test && npx playwright install chromium && npm run test:e2e`. Expected: all pass, with 1 unit and 1 e2e test.
-- [ ] **Step 8: Write the CI workflow.** `.github/workflows/ci.yml` runs on pull requests and pushes to `main`, Node 22 with npm cache: `npm ci` → `lint` → `typecheck` → `test` → `npx playwright install --with-deps chromium` → `test:e2e`. Upload `playwright-report/` on failure.
-- [ ] **Step 9: Commit.** `git commit -m "Scaffold Vite + React + TS app with lint, tests and CI"`
+- [x] **Step 7: Run all checks.** `npm run lint && npm run typecheck && npm test && npx playwright install chromium && npm run test:e2e`. Expected: all pass, with 1 unit and 1 e2e test.
+- [x] **Step 8: Write the CI workflow.** `.github/workflows/ci.yml` runs on pull requests and pushes to `main`, Node 22 with npm cache: `npm ci` → `lint` → `typecheck` → `test` → `npx playwright install --with-deps chromium` → `test:e2e`. Upload `playwright-report/` on failure.
+- [x] **Step 9: Commit.** `git commit -m "Scaffold Vite + React + TS app with lint, tests and CI"`
 
 ---
 
@@ -148,10 +148,10 @@
   export function feedbackZone(cents: number, tolCents: number, octaveFold: boolean): FeedbackZone;
   ```
 
-- [ ] **Step 1: Write the failing tests.** Use `toBeCloseTo(x, 6)` for floats.
+- [x] **Step 1: Write the failing tests.** Use `toBeCloseTo(x, 6)` for floats.
   - `hzToMidi(440) → 69`, `hzToMidi(220) → 57`, `hzToMidi(82.4069) → 40`.
   - `midiToHz(60) → 261.6256 (±1e-4)`.
-  - `centsBetween(440, 220) → 1200`, `centsBetween(224, 220) → 31.196 (±1e-3)`.
+  - `centsBetween(440, 220) → 1200`, `centsBetween(224, 220) → 31.194 (±1e-3)`.
   - `foldCents(1250) → 50`, `foldCents(-700) → 500`, `foldCents(-1210) → -10`, `foldCents(600) → -600`.
   - `noteName(57) → "A3"`, `noteName(60) → "C4"`, `noteName(61) → "C#4"`, `noteName(57.4) → "A3"`, `noteName(57.6) → "A#3"`.
   - Feedback zones, with tol 50:
@@ -166,10 +166,10 @@
     | `feedbackZone(1231, 50, true)` | `"on"` (folded) |
     | `feedbackZone(1231, 50, false)` | `"far"` |
 
-- [ ] **Step 2: Run the tests.** `npx vitest run tests/unit/pitch`. Expected: FAIL (modules missing).
-- [ ] **Step 3: Implement** the functions with the formulas in the Interfaces block.
-- [ ] **Step 4: Run the tests.** Expected: PASS.
-- [ ] **Step 5: Commit.** `git commit -m "Add pitch math and feedback zones"`
+- [x] **Step 2: Run the tests.** `npx vitest run tests/unit/pitch`. Expected: FAIL (modules missing).
+- [x] **Step 3: Implement** the functions with the formulas in the Interfaces block.
+- [x] **Step 4: Run the tests.** Expected: PASS.
+- [x] **Step 5: Commit.** `git commit -m "Add pitch math and feedback zones"`
 
 ---
 
@@ -201,21 +201,21 @@
   - `tone-224hz.wav`: 3 s sine, amp 0.3.
   - `silence.wav`: 3 s of silence.
 
-- [ ] **Step 1: Write the failing tests.**
+- [x] **Step 1: Write the failing tests.**
   - `rms(synth("sine", constant(220), 1, 48000, 0.5))` ≈ `0.5/√2` (±1e-3).
   - The measured SNR of `addNoise(sine, 10, "white", 1)` is 10 dB (±0.3).
   - The same `seed` gives identical output.
   - `synth("vowel-a", …)` has its largest FFT peak near F1 = 700 Hz for f0 = 110 Hz (the peak harmonic lies within 550–850 Hz).
   - `encodeWavPcm16` output starts with ASCII `"RIFF"`, has `"WAVE"` at byte 8, reads sample rate 48000 at bytes 24–27 (little-endian), and has length `44 + 2·n`.
-- [ ] **Step 2: Run the tests.** `npx vitest run tests/unit/support`. Expected: FAIL.
-- [ ] **Step 3: Implement.**
+- [x] **Step 2: Run the tests.** `npx vitest run tests/unit/support`. Expected: FAIL.
+- [x] **Step 3: Implement.**
   - Synthesise by phase accumulation, `φ += 2π·f0(t)/sr`, so vibrato curves stay continuous.
   - `saw` and `vowel-*` sum harmonics `k·f0 < 5000 Hz`.
   - Vowel harmonic amplitude = `(1/k) · Σ_formants 1/(1 + ((k·f0 − F)/100)²)`, with formants (Hz): a = (700, 1220, 2600), i = (270, 2290, 3010), u = (300, 870, 2240).
   - Noise uses a seeded mulberry32 PRNG with Box–Muller. Pink noise is the Paul Kellet filter.
   - `addNoise` scales the noise RMS to `rms(x)/10^(snr/20)`.
-- [ ] **Step 4: Run the tests.** Expected: PASS. Then `npm run fixtures` and confirm both WAVs exist.
-- [ ] **Step 5: Commit.** `git commit -m "Add synthetic signal generator and WAV fixtures"`
+- [x] **Step 4: Run the tests.** Expected: PASS. Then `npm run fixtures` and confirm both WAVs exist.
+- [x] **Step 5: Commit.** `git commit -m "Add synthetic signal generator and WAV fixtures"`
 
 ---
 
@@ -247,22 +247,22 @@
   }
   ```
 
-- [ ] **Step 1: Write the failing tests.** Feed signals in 128-sample blocks; collect copies of the frames.
+- [x] **Step 1: Write the failing tests.** Feed signals in 128-sample blocks; collect copies of the frames.
   - `detects A3 at 48 kHz`: 1 s of `synth("saw", constant(220), …, 48000)`. The median `hz` of frames after 50 ms is within ±5 cents of 220.
   - `detects A3 at 44.1 kHz`: the same at `sampleRate: 44100`.
   - `frame timing`: frames are 256/sr apart (±1e-9). The first frame's `emittedAt` = `blockStartTime + 1024/sr` (the first full window), and its `t = emittedAt − 512/sr`.
   - `silence yields null hz`: every frame of 0.5 s of silence has `hz === null` and `rms === -120`.
   - `switches to low mode below 110 Hz`: on 1 s of E2 (`saw`, 82.41 Hz), `mode` becomes `"low"` and the median `hz` is within ±10 cents of 82.41. Feeding a following 1 s of A3 returns `mode` to `"normal"`.
   - `does not allocate per block`: after constructing the analyzer, replace `globalThis.Float32Array` with a `Proxy` whose `construct` trap counts calls. 1000 `process` calls → 0 constructs. Restore it in `finally`. If pitchy itself allocates, report it rather than working around it.
-- [ ] **Step 2: Run the tests.** `npx vitest run tests/unit/audio`. Expected: FAIL.
-- [ ] **Step 3: Implement.**
+- [x] **Step 2: Run the tests.** `npx vitest run tests/unit/audio`. Expected: FAIL.
+- [x] **Step 3: Implement.**
   - A 2048-sample ring buffer.
   - Two preallocated detectors (1024, 2048) and two preallocated window views (copy from the ring into a fixed `Float32Array` per size).
   - One reused frame object.
   - The mode switch counts consecutive frames with `hz < 110` (enter after 3) and switches back on the first frame with `hz > 130`.
   - RMS = `20·log10(sqrt(mean(x²)))`, clamped to −120.
-- [ ] **Step 4: Run the tests.** Expected: PASS.
-- [ ] **Step 5: Commit.** `git commit -m "Add allocation-free PitchAnalyzer with low-voice mode"`
+- [x] **Step 4: Run the tests.** Expected: PASS.
+- [x] **Step 5: Commit.** `git commit -m "Add allocation-free PitchAnalyzer with low-voice mode"`
 
 ---
 
@@ -296,7 +296,7 @@
   - **Octave guard:** if a gated-voiced frame's MIDI differs from the last accepted MIDI by 12 ± 1 semitones, it is *pending*; the guard emits the last accepted MIDI instead. On the 4th consecutive pending frame, accept the new octave.
   - **Median-3:** over the last 3 guard outputs. `voiced` = at least 2 of 3 are voiced; `midi` = the median of the voiced values (mean when two).
 
-- [ ] **Step 1: Write the failing tests.** Helper `f(hz, clarity = 0.95, rms = -30)`.
+- [x] **Step 1: Write the failing tests.** Helper `f(hz, clarity = 0.95, rms = -30)`.
   - Gate:
     - `clarity 0.89 → voiced false`;
     - `rms -59 with floor -70 → voiced false`, while `rms -58 → voiced true` (after median fill);
@@ -308,10 +308,10 @@
     - `[57,57,57,69,69,69,69,69,69]` → the last output `midi` is 69.
   - Voicing hangover: `[voiced, unvoiced, voiced]` → the third output is voiced; `[voiced, unvoiced, unvoiced]` → the third is unvoiced.
   - `reset()` clears history, so the next single voiced frame outputs `voiced false` (needs 2 of 3).
-- [ ] **Step 2: Run the tests.** Expected: FAIL.
-- [ ] **Step 3: Implement** per the pipeline order above.
-- [ ] **Step 4: Run the tests.** Expected: PASS.
-- [ ] **Step 5: Commit.** `git commit -m "Add PitchEngine with gates, octave guard and median smoothing"`
+- [x] **Step 2: Run the tests.** Expected: FAIL.
+- [x] **Step 3: Implement** per the pipeline order above.
+- [x] **Step 4: Run the tests.** Expected: PASS.
+- [x] **Step 5: Commit.** `git commit -m "Add PitchEngine with gates, octave guard and median smoothing"`
 
 ---
 
@@ -341,17 +341,17 @@
   - Score from 50 ms after each onset (skip the onset). Truth MIDI follows the vibrato curve.
   - Run the matrix at 48 kHz, plus `saw` clean and 10 dB at 44.1 kHz.
 
-- [ ] **Step 1: Write the failing metric tests.** Hand-built `Est[]`:
+- [x] **Step 1: Write the failing metric tests.** Hand-built `Est[]`:
   - a perfect estimate → RPA 1;
   - all off by +1200 cents → RPA 0 and octave rate 1;
   - +40 cents → counted correct; +60 cents → not correct;
   - noise segments estimated voiced in 1 of 10 frames → FA 0.1.
-- [ ] **Step 2: Run the tests.** Expected: FAIL. **Step 3: Implement the metrics.** **Step 4: Run the tests.** Expected: PASS.
-- [ ] **Step 5: Write `tests/accuracy/synthetic.test.ts`.**
+- [x] **Step 2: Run the tests.** Expected: FAIL. **Step 3: Implement the metrics.** **Step 4: Run the tests.** Expected: PASS.
+- [x] **Step 5: Write `tests/accuracy/synthetic.test.ts`.**
   - It asserts the Global Constraints accuracy gates per condition group (clean; 10 dB), using clean thresholds for 30 and 20 dB.
   - It prints a summary table (`console.table`) of RPA, octave error rate and FA per timbre × SNR × sample rate. That table is the evidence for ADR-0002.
-- [ ] **Step 6: Run it.** `npx vitest run tests/accuracy` (give the test a 120 s timeout; the matrix is about 2,000 s of audio). Expected: PASS. If a gate fails, **do not loosen it**: report the table to the orchestrator, who consults `architect`, who decides whether to tune or try the YIN fallback.
-- [ ] **Step 7: Commit.** `git commit -m "Add synthetic pitch-accuracy harness with spec gates"`
+- [x] **Step 6: Run it.** `npx vitest run tests/accuracy` (give the test a 120 s timeout; the matrix is about 2,000 s of audio). Expected: PASS. If a gate fails, **do not loosen it**: report the table to the orchestrator, who consults `architect`, who decides whether to tune or try the YIN fallback.
+- [x] **Step 7: Commit.** `git commit -m "Add synthetic pitch-accuracy harness with spec gates"`
 
 ---
 
@@ -391,14 +391,14 @@
   - Maps the `getUserMedia` errors `NotAllowedError` → `"denied"` and `NotFoundError` / `OverconstrainedError` → `"no-device"`, anything else → `"unknown"`.
   - `stop()` stops tracks, closes the context and resets the engine.
 
-- [ ] **Step 1: Write the failing e2e test.** `test.use({ launchOptions: { args: ["--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream", "--use-file-for-fake-audio-capture=<abs path>/tests/fixtures/generated/tone-224hz.wav"] } })`.
+- [x] **Step 1: Write the failing e2e test.** `test.use({ launchOptions: { args: ["--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream", "--use-file-for-fake-audio-capture=<abs path>/tests/fixtures/generated/tone-224hz.wav"] } })`.
   - Test `engine emits voiced A3 frames from the mic`: `goto("/?debug=1")`, then click a temporary `data-testid="debug-start"` button rendered only in debug mode, which calls `engine.start()`.
   - Evaluate: collect frames for 1500 ms through `window.__scai.engine.onFrame`.
   - Assert ≥ 100 frames, ≥ 50% voiced, the median voiced MIDI within 57.31 ± 0.15 (224 Hz), and `context.state === "running"`.
-- [ ] **Step 2: Run it.** `npx playwright test tests/e2e/engine.spec.ts`. Expected: FAIL.
-- [ ] **Step 3: Implement** the worklet and engine per the Interfaces block. Run `npm run typecheck`; the worklet must compile under `tsconfig.worklet.json`.
-- [ ] **Step 4: Run the e2e test.** Expected: PASS, against the production build (the Playwright `webServer` runs `build` + `preview`). This proves `?worker&url` bundles the worklet with pitchy inlined.
-- [ ] **Step 5: Commit.** `git commit -m "Add AudioWorklet pitch processor and AudioEngine"`
+- [x] **Step 2: Run it.** `npx playwright test tests/e2e/engine.spec.ts`. Expected: FAIL.
+- [x] **Step 3: Implement** the worklet and engine per the Interfaces block. Run `npm run typecheck`; the worklet must compile under `tsconfig.worklet.json`.
+- [x] **Step 4: Run the e2e test.** Expected: PASS, against the production build (the Playwright `webServer` runs `build` + `preview`). This proves `?worker&url` bundles the worklet with pitchy inlined.
+- [x] **Step 5: Commit.** `git commit -m "Add AudioWorklet pitch processor and AudioEngine"`
 
 ---
 
@@ -439,12 +439,12 @@
   - `micMissing` "No microphone found. Plug one in (wired earphones with a mic work great), then press Start."
   - `micUnknown` "Something stopped the microphone. Press Start to try again."
 
-- [ ] **Step 1: Write the failing unit tests** for `layoutPitchLine` with `width 1000, height 100, historySec 10, midiLow 50, midiHigh 64, now 20`:
+- [x] **Step 1: Write the failing unit tests** for `layoutPitchLine` with `width 1000, height 100, historySec 10, midiLow 50, midiHigh 64, now 20`:
   - a frame at `t 15, midi 57` → point `[500, 50]`;
   - a frame at `t 9` is dropped;
   - voiced, unvoiced, voiced → 2 segments;
   - `yOf(64) → 0`, `yOf(50) → 100`.
-- [ ] **Step 2: Write the failing e2e tests.**
+- [x] **Step 2: Write the failing e2e tests.**
   - `live line follows the voice` (fake mic `tone-224hz.wav`):
     - click Start;
     - within 3 s, the readout contains "A3" and `[data-zone]` is `on` with the text "Right on!";
@@ -453,11 +453,11 @@
     - the canvas has non-blank pixels (`getImageData` sum > 0).
   - `mic errors show guidance`: `page.addInitScript` makes `navigator.mediaDevices.getUserMedia` reject with `new DOMException("", "NotAllowedError")` → after Start, `en.micDenied` is visible and Start is enabled again. Repeat with `NotFoundError` → `en.micMissing`.
   - `no red in feedback`: for each zone, the computed `color` of `[data-zone]` is not red (R > 180 with G < 100 and B < 100 fails the test).
-- [ ] **Step 3: Run the tests.** Expected: FAIL.
-- [ ] **Step 4: Implement** the layout, component, screen and i18n.
-- [ ] **Step 5: Run the tests.** `npm test && npm run test:e2e`. Expected: PASS.
-- [ ] **Step 6: Voice-coach review.** Dispatch `voice-coach` on `src/ui/i18n/en.ts` and `LivePitch.tsx` (copy and colours only). Apply its edits. If it changes a string, update the e2e assertions to match `en.ts` by reference (import `en`), not by literal.
-- [ ] **Step 7: Commit.** `git commit -m "Add live pitch line screen with feedback zones and mic error guidance"`
+- [x] **Step 3: Run the tests.** Expected: FAIL.
+- [x] **Step 4: Implement** the layout, component, screen and i18n.
+- [x] **Step 5: Run the tests.** `npm test && npm run test:e2e`. Expected: PASS.
+- [x] **Step 6: Voice-coach review.** Dispatch `voice-coach` on `src/ui/i18n/en.ts` and `LivePitch.tsx` (copy and colours only). Apply its edits. If it changes a string, update the e2e assertions to match `en.ts` by reference (import `en`), not by literal.
+- [x] **Step 7: Commit.** `git commit -m "Add live pitch line screen with feedback zones and mic error guidance"`
 
 ---
 
@@ -485,11 +485,11 @@
   5. Set the gain back to 0, wait 300 ms, and repeat.
   - p50/p95 use nearest-rank.
 
-- [ ] **Step 1: Write the failing e2e test.** `pipeline latency p95 ≤ 30 ms`: `goto("/?debug=1")`, then `const r = await page.evaluate(() => window.__scai.measureLatency())`. Assert `r.trials === 20` and `r.pipelineMs.p95 <= 30`. `console.log` the report; it's the evidence for ADR-0002.
-- [ ] **Step 2: Run it.** Expected: FAIL (`measureLatency` is undefined).
-- [ ] **Step 3: Implement** `measurePipelineLatency` and wire it into the debug hook.
-- [ ] **Step 4: Run it.** Expected: PASS, with the report printed. If p95 > 30 ms, **don't raise the threshold**: report the numbers, and `architect` decides (e.g. hop 128, or dropping the median for display).
-- [ ] **Step 5: Commit.** `git commit -m "Add pipeline latency probe and CI gate"`
+- [x] **Step 1: Write the failing e2e test.** `pipeline latency p95 ≤ 30 ms`: `goto("/?debug=1")`, then `const r = await page.evaluate(() => window.__scai.measureLatency())`. Assert `r.trials === 20` and `r.pipelineMs.p95 <= 30`. `console.log` the report; it's the evidence for ADR-0002.
+- [x] **Step 2: Run it.** Expected: FAIL (`measureLatency` is undefined).
+- [x] **Step 3: Implement** `measurePipelineLatency` and wire it into the debug hook.
+- [x] **Step 4: Run it.** Expected: PASS, with the report printed. If p95 > 30 ms, **don't raise the threshold**: report the numbers, and `architect` decides (e.g. hop 128, or dropping the median for display).
+- [x] **Step 5: Commit.** `git commit -m "Add pipeline latency probe and CI gate"`
 
 ---
 
@@ -577,21 +577,21 @@
 **Interfaces:**
 - Consumes: CI evidence from Tasks 6, 9 and 10 (accuracy table, latency report, storage e2e results and the manual browser notes).
 
-- [ ] **Step 1: Add the deploy job.**
+- [x] **Step 1: Add the deploy job.**
   - Runs on `push` to `main` only, after the test job passes.
   - Builds with `BASE_PATH=/singing-coach-ai/`.
   - Uses `actions/configure-pages`, `actions/upload-pages-artifact` (path `dist`) and `actions/deploy-pages`.
   - `permissions: { pages: write, id-token: write }`, `environment: github-pages`.
-- [ ] **Step 2: Write the ADRs.** Dispatch `architect`.
+- [x] **Step 2: Write the ADRs.** Dispatch `architect`. (ADR-0002 done here; ADR-0001 belongs to the parallel Task 10 session)
   - **ADR-0001 (storage):** Context (D5, no COOP/COEP, YouTube); Decision (keep the SQLite-wasm SAH pool, or switch to Dexie); Evidence (Task 10 tests, the browsers checked, behaviour with two tabs); Consequences (one-tab rule, backup flow).
   - **ADR-0002 (live pitch engine):** parameters as built; the Task 6 accuracy table; the Task 9 latency report; known limits (Bluetooth, Safari).
   - Status for both: Accepted.
-- [ ] **Step 3: Update the docs.**
+- [x] **Step 3: Update the docs.**
   - `CLAUDE.md` Commands: replace "planned" with the real scripts, including `npm run fixtures`.
   - `README.md`: Node 22, `npm install`, `npm run dev`, then open `http://localhost:5173` (the mic works on localhost).
 - [ ] **Step 4: Verify the deployment.** After merging to `main`, the Actions run is green, and `https://jamesmarcooo.github.io/singing-coach-ai/` loads. With a real mic and headphones, press Start, sing, and see the line move with a correct note name. `#/spike/db` shows "Storage ready".
 - [ ] **Step 5: Manual latency sanity check** (spec §10.2 release item): hum a sudden note on and off. The line must feel immediate. Record the browser and mic used in ADR-0002.
-- [ ] **Step 6: Commit.** `git commit -m "Deploy to GitHub Pages and record week-1 decisions (ADR-0001, ADR-0002)"`
+- [x] **Step 6: Commit.** `git commit -m "Deploy to GitHub Pages and record week-1 decisions (ADR-0001, ADR-0002)"` (ADR-0002 done here; ADR-0001 belongs to the parallel Task 10 session)
 
 ---
 

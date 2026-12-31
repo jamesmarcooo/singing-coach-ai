@@ -1,13 +1,10 @@
 import { useSyncExternalStore, type ComponentType } from "react";
 import { en } from "./i18n/en";
 import { DbSpike } from "./screens/DbSpike";
-
-function Home() {
-  return null;
-}
+import { LivePitch } from "./screens/LivePitch";
 
 const routes: Record<string, ComponentType> = {
-  "#/": Home,
+  "#/": LivePitch,
   "#/spike/db": DbSpike,
 };
 
@@ -18,7 +15,7 @@ function subscribeToHash(onChange: () => void) {
 
 export function App() {
   const hash = useSyncExternalStore(subscribeToHash, () => window.location.hash);
-  const Screen = routes[hash] ?? Home;
+  const Screen = routes[hash] ?? LivePitch;
 
   return (
     <>
