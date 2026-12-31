@@ -4,7 +4,8 @@ export const en = {
     title: "Storage spike",
     crossOriginIsolated: (value: boolean) => `crossOriginIsolated: ${String(value)}`,
     opening: "Opening your saved data…",
-    storageReady: (sqliteVersion: string) => `Storage ready: opfs-sahpool (SQLite ${sqliteVersion})`,
+    storageReady: (sqliteVersion: string) =>
+      `Storage ready: opfs-sahpool (SQLite ${sqliteVersion})`,
     persistentStorage: (granted: boolean) =>
       `Persistent storage: ${granted ? "granted" : "not granted"}`,
     count: (n: number) => `Count: ${n}`,

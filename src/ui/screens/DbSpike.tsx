@@ -17,9 +17,7 @@ interface SpikeDb {
 
 type Ready = OpenInfo & { persisted: boolean };
 type Status =
-  | { kind: "opening" }
-  | { kind: "ready"; info: Ready }
-  | { kind: "error"; message: string };
+  { kind: "opening" } | { kind: "ready"; info: Ready } | { kind: "error"; message: string };
 
 type Session = { client: DbClient; db: Kysely<SpikeDb>; info: Ready };
 
@@ -100,7 +98,10 @@ export function DbSpike() {
   async function addOne() {
     try {
       const { db } = await getSession();
-      await db.insertInto("spike_counter").values({ created_at: new Date().toISOString() }).execute();
+      await db
+        .insertInto("spike_counter")
+        .values({ created_at: new Date().toISOString() })
+        .execute();
       setCount(await countRows(db));
     } catch (err) {
       setStatus(showError(err));

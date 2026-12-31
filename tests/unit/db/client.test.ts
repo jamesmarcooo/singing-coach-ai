@@ -17,6 +17,7 @@ function fakeWorker(reply: (req: DbRequest) => DbResponse | undefined) {
 
 afterEach(() => {
   vi.useRealTimers();
+  vi.unstubAllGlobals();
 });
 
 describe("createDbClient", () => {
@@ -62,7 +63,11 @@ describe("createDbClient", () => {
     const client = createDbClient(
       fakeWorker((req) => {
         seen.push(req);
-        return { id: req.id, ok: true, result: { rows: [{ n: 1 }], changes: 0, lastInsertRowid: 0 } };
+        return {
+          id: req.id,
+          ok: true,
+          result: { rows: [{ n: 1 }], changes: 0, lastInsertRowid: 0 },
+        };
       }),
     );
     await expect(client.query("select ? as n", [1])).resolves.toEqual({
@@ -71,5 +76,28 @@ describe("createDbClient", () => {
       lastInsertRowid: 0,
     });
     expect(seen[0]).toMatchObject({ op: "query", sql: "select ? as n", params: [1] });
+  });
+
+  it("does not time out open when persist() answers after the open timeout", async () => {
+    vi.useFakeTimers();
+    // Firefox can hold persist() on a permission prompt for longer than the open timeout.
+    vi.stubGlobal("navigator", {
+      storage: {
+        persist: () =>
+          new Promise<boolean>((resolve) =>
+            setTimeout(() => resolve(true), OPEN_TIMEOUT_MS + 1000),
+          ),
+      },
+    });
+    const client = createDbClient(
+      fakeWorker((req) => ({
+        id: req.id,
+        ok: true,
+        result: { sqliteVersion: "3.55.0", vfs: "opfs-sahpool" },
+      })),
+    );
+    const result = client.open().catch((e: unknown) => e);
+    await vi.advanceTimersByTimeAsync(OPEN_TIMEOUT_MS + 1000);
+    expect(await result).toEqual({ sqliteVersion: "3.55.0", vfs: "opfs-sahpool", persisted: true });
   });
 });

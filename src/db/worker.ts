@@ -124,12 +124,36 @@ let queue: Promise<void> = Promise.resolve();
 
 self.onmessage = (event: MessageEvent<DbRequest>) => {
   const req = event.data;
-  queue = queue.then(async () => {
-    const res = await handle(req);
-    if (res.ok && res.result instanceof Uint8Array) {
-      postMessage(res, [res.result.buffer as ArrayBuffer]);
-    } else {
-      postMessage(res);
-    }
-  });
+  queue = queue
+    .then(async () => {
+      const res = await handle(req);
+      try {
+        if (res.ok && res.result instanceof Uint8Array) {
+          postMessage(res, [res.result.buffer as ArrayBuffer]);
+        } else {
+          postMessage(res);
+        }
+      } catch (err) {
+        // e.g. DataCloneError: tell the caller instead of leaving it waiting.
+        postFailure(req.id, err);
+      }
+    })
+    .catch((err: unknown) => {
+      // Last resort (e.g. a malformed request): answer and keep the queue usable.
+      postFailure(req.id, err);
+    });
 };
+
+function postFailure(id: number, err: unknown) {
+  try {
+    const res: DbResponse = {
+      id,
+      ok: false,
+      error: { code: "query-failed", message: errorMessage(err) },
+    };
+    postMessage(res);
+  } catch (postErr) {
+    // Nothing more we can send; keep the queue alive for later requests.
+    console.error(postErr);
+  }
+}

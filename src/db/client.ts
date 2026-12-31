@@ -14,7 +14,10 @@ export class DbError extends Error {
 }
 
 export interface DbClient {
-  /** Opens the database and asks for persistent storage. Rejects with DbError("init-timeout") after 5000 ms. */
+  /**
+   * Opens the database, then asks for persistent storage. Rejects with DbError("init-timeout")
+   * if the worker has not opened within 5000 ms (the persist() request is not timed).
+   */
   open(): Promise<OpenInfo & { persisted: boolean }>;
   query(sql: string, params?: readonly unknown[]): Promise<QueryOut>;
   exportBytes(): Promise<Uint8Array>;
@@ -55,7 +58,10 @@ export function createDbClient(
     pending.clear();
   };
 
-  function send<T>(req: DistributiveOmit<DbRequest, "id">, transfer: Transferable[] = []): Promise<T> {
+  function send<T>(
+    req: DistributiveOmit<DbRequest, "id">,
+    transfer: Transferable[] = [],
+  ): Promise<T> {
     const id = nextId++;
     return new Promise<T>((resolve, reject) => {
       pending.set(id, { resolve: resolve as (value: unknown) => void, reject });
@@ -72,15 +78,16 @@ export function createDbClient(
           OPEN_TIMEOUT_MS,
         );
       });
+      let info: OpenInfo;
       try {
-        const [info, persisted] = await Promise.race([
-          Promise.all([send<OpenInfo>({ op: "open" }), requestPersistence()]),
-          timeout,
-        ]);
-        return { ...info, persisted };
+        info = await Promise.race([send<OpenInfo>({ op: "open" }), timeout]);
       } finally {
         clearTimeout(timer);
       }
+      // Outside the timeout: persist() can wait on a permission prompt (Firefox), and a slow
+      // answer must not be reported as "storage locked".
+      const persisted = await requestPersistence();
+      return { ...info, persisted };
     },
     query(sql, params = []) {
       return send<QueryOut>({ op: "query", sql, params });
