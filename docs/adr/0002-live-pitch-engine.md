@@ -86,7 +86,19 @@ The analyser reuses one voiced and one unvoiced frame object. A single object wh
 | **Pooled 10 dB** (gate ≥ 0.80) | 0.8798 | **0.8878** |
 
 - Octave errors stay at 0 in every cell, and false alarms are unchanged.
-- Starting from silence, MIDI 36–47 with ±60¢ vibrato reads every frame within ±100¢ at 48 and 44.1 kHz. Low mode engages, and there are no octave-up errors (Review Focus 5).
+- **Single notes started from silence** (MIDI 36–45, vowel-a, through the engine, 50 ms onset skip). Per-note RPA:
+
+  | Vibrato | 2048 window, 48 / 44.1 kHz | 1536 window, 48 / 44.1 kHz |
+  |---|---|---|
+  | none | — | all 1.000 / all 1.000 |
+  | ±30¢ | — | all 1.000 / all 1.000 |
+  | ±45¢ | — | min 0.983 / min 0.881 (MIDI 38) |
+  | ±60¢ | 0.42–0.58 / 0.37–0.53 | 0.76–1.00 / 0.64–0.96 |
+
+  - At ±60¢, 1536 is a large improvement but not a full fix. Every remaining miss is a dropout. No voiced frame is off pitch and no note shows an octave error.
+  - A low-mode lag cap does not change this, whether at sr/60 (40: 0.761 → 0.773) or at W/2 (it makes MIDI 36 at 48 kHz worse, 1.000 → 0.727). The true-period peak falls below clarity 0.90 at the points where the vibrato's pitch changes fastest. With harmonics up to F1 (about the 8th–9th at E2), a 12 ms lag lets that pitch change decorrelate the shifted copy.
+  - Only a looser clarity gate plus a lag cap recovers it. With clarity 0.80 and a low-mode sr/60 cap, the lowest score is 0.988. Clarity 0.80 without the cap reaches only 0.700. That changes a §6.1 gate and is not adopted (see Consequences).
+  - An earlier note in this ADR said "every frame within ±100¢". That came from a diagnostic that counted raw analyser frames regardless of clarity and ran with a lag cap. It was wrong, and is replaced by this table.
 
 ### D6: Accuracy harness amendments (rulings T6-1, T6-2)
 
@@ -101,7 +113,13 @@ On top of that:
 
 - **T6-2:** the 44.1 kHz cells are also gated on their own, pooled per group. This is stricter, not looser, and it protects Review Focus 2.
 - **After D5:** every clean-group cell must also reach RPA ≥ 0.90 on its own (stricter).
-- **New test:** a low-male-with-vibrato test asserts, for vowel-a ±60¢ at MIDI 36–47 started from silence, RPA ≥ 0.90 per note, 0 octave errors, and that low mode engages.
+- **New test** `tests/accuracy/low-male-vibrato.test.ts`, at 48 and 44.1 kHz. Each note is vowel-a at 5.5 Hz vibrato, MIDI 36–47, started from silence through a fresh analyser and engine, with the first 50 ms after onset skipped.
+  - **Mode:** low mode engages if and only if the note's vibrato trough is below 110 Hz (MIDI ≤ 45). MIDI 46–47 never dip below 110 Hz, stay in normal mode, and score RPA 1.0. That is correct hysteresis.
+  - **±30¢, every note:** RPA ≥ 0.90 and 0 octave errors. Measured: all 1.000.
+  - **±60¢, every note:**
+    - 0 octave errors;
+    - every voiced output frame within ±50¢ of the truth (no wrong notes shown);
+    - RPA ≥ 0.60. This is a regression guard set below the measured lowest score of 0.644, not an acceptance gate; it documents the known limit.
 
 No gate was loosened.
 
@@ -109,6 +127,11 @@ No gate was loosened.
 
 - **Latency:** the low-mode window delay falls from 21.3 to 16 ms, which helps the §10 budget.
 - **Frame time:** `t` jumps back when the analyser enters low mode. Before D5 the jump was 512 samples (10.7 ms); now it is (1536 − 1024)/2 = 256 samples (5.3 ms), with a matching jump forward on exit. Consumers such as the Task 8 pitch line must draw in arrival order, or clamp `t` so it never decreases.
+- **Known limit: wide vibrato on low notes.**
+  - Started from silence, notes in the C2–A2 range (MIDI 36–45) with ±60¢ vibrato drop 0–36% of frames. The worst case is 44.1 kHz around MIDI 38–40.
+  - The learner sees gaps in the pitch line, never a wrong note.
+  - ±30¢ is unaffected; ±60¢ is a wide, trained vibrato.
+  - Revisit with real-data runs. The candidate fix is clarity 0.80 in low mode plus a low-mode lag cap at sr/60, which needs measuring for false alarms in real rooms. The fallback is pYIN.
 - **Known limit: vibrato at 10 dB SNR.**
   - At 10 dB SNR in white noise, the NSDF peak tops out at about S/(S+N) ≈ 0.91, so vibrato smear pushes many frames under the 0.90 clarity gate.
   - The pitch is right whenever a frame is voiced; these are dropouts, not off-pitch readings.

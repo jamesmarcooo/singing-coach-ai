@@ -47,8 +47,10 @@ export type AnalyzerMode = "normal" | "low";
 
 const HOP = 256;
 const NORMAL_WINDOW = 1024;
-const LOW_WINDOW = 2048;
-const RING_SIZE = LOW_WINDOW;
+/** ADR-0002 D5: about 2 periods at the engine's 60 Hz floor (spec §6.1 said 2048). */
+const LOW_WINDOW = 1536;
+/** Power of two for the index mask; holds the longest window. */
+const RING_SIZE = 2048;
 const RING_MASK = RING_SIZE - 1;
 const LOW_ENTER_HZ = 110;
 const LOW_ENTER_FRAMES = 3;
@@ -290,7 +292,7 @@ export class PitchAnalyzer {
 
   /**
    * Hysteresis (spec §6.1): enter low mode after 3 consecutive qualifying frames below 110 Hz
-   * (once the ring holds a full 2048 window); leave it on the first qualifying frame above
+   * (once the ring holds a full 1536 low window); leave it on the first qualifying frame above
    * 130 Hz. A frame qualifies only if clarity ≥ 0.90 and 60 ≤ hz ≤ 1100. Non-qualifying frames
    * (null pitch, noise, the junk at a note's edge) reset the entry count and never exit low mode.
    */

@@ -88,6 +88,9 @@ type Cell = {
   voicedFrames: number;
   /** Truth-unvoiced frames (tails). */
   unvoicedFrames: number;
+  /** Engine frames received, and the number pitch-core must emit for the stream's length. */
+  frames: number;
+  expectedFrames: number;
 };
 
 function f0For(timbre: Timbre, midi: number): F0Curve {
@@ -121,6 +124,14 @@ function withNoise(x: Float32Array, noise: Float32Array): Float32Array {
   const out = new Float32Array(x.length);
   for (let n = 0; n < x.length; n++) out[n] = x[n]! + noise[n]!;
   return out;
+}
+
+/**
+ * pitch-core emits its first frame once 1024 samples have arrived (the hop counter has passed
+ * 256 by then), and one more every 256 samples after that, in either mode.
+ */
+function expectedFrameCount(samples: number): number {
+  return samples < 1024 ? 0 : Math.floor((samples - 1024) / 256) + 1;
 }
 
 function runCell(
@@ -213,6 +224,8 @@ function runCell(
     fa: voicingFalseAlarm(est, truth),
     voicedFrames,
     unvoicedFrames,
+    frames: est.length,
+    expectedFrames: expectedFrameCount(offset),
   };
 }
 
@@ -277,17 +290,26 @@ describe("synthetic pitch accuracy (spec §11.2)", () => {
       })),
     );
     console.table(
-      (Object.keys(GATES) as Group[]).map((group) => {
-        const p = pooled(cells.filter((c) => c.group === group));
-        return {
-          group,
-          RPA: round(p.rpa),
-          octave: round(p.octave),
-          FA: round(p.fa),
-          voiced: p.voiced,
-          unvoiced: p.unvoiced,
-        };
-      }),
+      (Object.keys(GATES) as Group[])
+        .flatMap((group) => [
+          { group, sr: "all", p: pooled(cells.filter((c) => c.group === group)) },
+          {
+            group,
+            sr: "44100",
+            p: pooled(cells.filter((c) => c.group === group && c.sampleRate === 44100)),
+          },
+        ])
+        .map(({ group, sr, p }) => {
+          return {
+            group,
+            sr,
+            RPA: round(p.rpa),
+            octave: round(p.octave),
+            FA: round(p.fa),
+            voiced: p.voiced,
+            unvoiced: p.unvoiced,
+          };
+        }),
     );
   }, 120_000);
 
@@ -302,9 +324,32 @@ describe("synthetic pitch accuracy (spec §11.2)", () => {
     }
   });
 
-  describe.each(Object.keys(GATES) as Group[])("%s group (pooled)", (group) => {
+  test("every stream yields exactly one engine frame per hop (no dropped frames)", () => {
+    for (const c of cells) {
+      expect(c.frames, `${c.sampleRate} ${c.timbre} ${c.noise}`).toBe(c.expectedFrames);
+    }
+  });
+
+  // ADR-0002 D6: stricter than the pooled gate.
+  test(`every clean-group cell reaches RPA ≥ ${GATES.clean.rpa} on its own`, () => {
+    for (const c of cells.filter((c) => c.group === "clean")) {
+      expect(c.rpa, `${c.sampleRate} ${c.timbre} ${c.noise}`).toBeGreaterThanOrEqual(
+        GATES.clean.rpa,
+      );
+    }
+  });
+
+  // ADR-0002 D6 (T6-2): the 44.1 kHz cells are also gated on their own, so a 44.1 kHz failure
+  // can't hide inside the 48 kHz pool.
+  describe.each(
+    (Object.keys(GATES) as Group[]).flatMap((group) => [
+      { group, label: "all sample rates", only44k: false },
+      { group, label: "44.1 kHz only", only44k: true },
+    ]),
+  )("$group group (pooled, $label)", ({ group, only44k }) => {
     const gate = GATES[group];
-    const p = () => pooled(cells.filter((c) => c.group === group));
+    const p = () =>
+      pooled(cells.filter((c) => c.group === group && (!only44k || c.sampleRate === 44100)));
 
     test(`raw pitch accuracy ≥ ${gate.rpa}`, () => {
       expect(p().rpa).toBeGreaterThanOrEqual(gate.rpa);

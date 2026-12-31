@@ -110,9 +110,9 @@ describe("PitchAnalyzer", () => {
     const low = run(analyzer, synth("saw", constant(82.41), 1, sr), sr);
     expect(analyzer.mode).toBe("low");
     expect(Math.abs(cents(medianHzAfter(low, 0.05), 82.41))).toBeLessThanOrEqual(10);
-    // In low mode the window is 2048, so t sits 1024 samples before emittedAt.
+    // In low mode the window is 1536 (ADR-0002 D5), so t sits 768 samples before emittedAt.
     const last = low[low.length - 1]!;
-    expect(last.t).toBeCloseTo(last.emittedAt - 1024 / sr, 9);
+    expect(last.t).toBeCloseTo(last.emittedAt - 768 / sr, 9);
 
     run(analyzer, synth("saw", constant(220), 1, sr), sr, 1);
     expect(analyzer.mode).toBe("normal");
@@ -123,7 +123,8 @@ describe("PitchAnalyzer", () => {
     const analyzer = new PitchAnalyzer({ sampleRate: sr });
     const signal = concat(synth("saw", constant(82.41), 0.5, sr), silence(0.3, sr));
     const frames = run(analyzer, signal, sr);
-    const silent = frames.filter((f) => f.t - 1024 / sr >= 0.5);
+    // Frames whose whole 1536-sample low-mode window lies in the silence.
+    const silent = frames.filter((f) => f.t - 768 / sr >= 0.5);
     expect(silent.length).toBeGreaterThan(10);
     expect(silent.every((f) => f.hz === null)).toBe(true);
     expect(analyzer.mode).toBe("low");
@@ -141,8 +142,8 @@ describe("PitchAnalyzer", () => {
     for (let offset = 0; offset + BLOCK <= signal.length; offset += BLOCK) {
       analyzer.process(signal.subarray(offset, offset + BLOCK), offset / sr, (f) => {
         const lowJunk = f.hz !== null && f.hz >= 60 && f.hz < 110 && f.clarity < 0.9;
-        // Only count once the ring could hold a 2048 window (when entry becomes possible).
-        run = lowJunk && f.emittedAt >= 2048 / sr ? run + 1 : 0;
+        // Only count once the ring could hold a 1536 window (when entry becomes possible).
+        run = lowJunk && f.emittedAt >= 1536 / sr ? run + 1 : 0;
         longestRun = Math.max(longestRun, run);
         modes.push(analyzer.mode);
       });
