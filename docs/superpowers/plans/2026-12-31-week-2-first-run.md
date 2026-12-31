@@ -173,21 +173,21 @@
   - a worker `error` event maps to `init-failed` only while `open` is pending, and to `query-failed` afterwards;
   - `open()` retries **once** after **300 ms** when the first attempt fails with `init-failed`, without `clearOnInit`.
 
-- [ ] **Step 1: Write the failing repo tests** against `createNodeSqliteClient()`:
+- [x] **Step 1: Write the failing repo tests** against `createNodeSqliteClient()`:
   - `settings round-trip`: set then get `timbre`, `noiseFloorDb`; an unknown key returns `undefined`.
   - `profile upsert creates then patches`: the first upsert creates the row with defaults (`level "L0"`); a second upsert changes only the given fields.
   - `attempt with note events is atomic`: if a note event violates a constraint, neither the attempt nor any note event is stored.
   - `unfinished sessions are ignored` (Review Focus 1): a baseline saved for a session without `end()` is not returned by `latestCompleted()`; after `end()`, it is.
   - `lastWarmupDoneAt` returns the `started_at` of the latest session with `warmup_done = 1`, or `null`.
-- [ ] **Step 2: Write the failing client tests** with a fake `Worker`:
+- [x] **Step 2: Write the failing client tests** with a fake `Worker`:
   - a timeout calls `terminate()`;
   - an `error` event after a successful open rejects pending queries with `query-failed`, not `init-failed`;
   - a first `init-failed` followed by success opens on the second try, and the open request is sent exactly twice.
-- [ ] **Step 3: Run the tests.** Expected: FAIL.
-- [ ] **Step 4: Implement** `repo.ts`, `db-instance.ts` and the client changes. Point `DbSpike` at `getAppDb()` (its `spike_counter` table lives beside the core tables).
-- [ ] **Step 5: Add an e2e test** in `tests/e2e/db-spike.spec.ts`: `import restores a backup`. Count 2 → export → Add one (3) → import the exported file → reload → "Count: 2".
-- [ ] **Step 6: Run the tests.** `npm test && npx playwright test tests/e2e/db-spike.spec.ts`. Expected: PASS.
-- [ ] **Step 7: Commit.** `git commit -m "Add Repo over Kysely with a shared per-tab DB and ADR-0001 follow-ups"`
+- [x] **Step 3: Run the tests.** Expected: FAIL.
+- [x] **Step 4: Implement** `repo.ts`, `db-instance.ts` and the client changes. Point `DbSpike` at `getAppDb()` (its `spike_counter` table lives beside the core tables).
+- [x] **Step 5: Add an e2e test** in `tests/e2e/db-spike.spec.ts`: `import restores a backup`. Count 2 → export → Add one (3) → import the exported file → reload → "Count: 2".
+- [x] **Step 6: Run the tests.** `npm test && npx playwright test tests/e2e/db-spike.spec.ts`. Expected: PASS.
+- [x] **Step 7: Commit.** `git commit -m "Add Repo over Kysely with a shared per-tab DB and ADR-0001 follow-ups"`
 
 ---
 
