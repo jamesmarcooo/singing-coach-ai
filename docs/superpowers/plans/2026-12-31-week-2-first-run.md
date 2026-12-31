@@ -230,16 +230,16 @@
   - `dbLocked`: "Your saved progress is open in another tab. Close that tab, then reload this one."
   - `dbError`: "Something stopped your saved progress from opening. Reload to try again."
 
-- [ ] **Step 1: Write the failing e2e tests.**
+- [x] **Step 1: Write the failing e2e tests.**
   - `fresh visit goes to welcome`: `goto("/")` lands on `#/welcome` with `welcomeTitle`; "Let's start" → `#/mic-check`.
   - `home after first run`: run `settings.set("firstRunDoneAt", …)` via a debug hook, reload → Home shows the three actions; "Free practice" shows the LivePitch Start button.
   - `second tab of the app shows locked message` (Review Focus 5): with tab 1 ready, tab 2 shows `en.dbLocked` within 7 s, and tab 1 still works.
   - `no red`: for every route, no element has a computed colour or background with R > 180, G < 100 and B < 100.
-- [ ] **Step 2: Run the tests.** Expected: FAIL.
-- [ ] **Step 3: Implement** the files above. Extend the debug hook with `repo` (only with `?debug=1`).
-- [ ] **Step 4: Run the tests.** `npm run test:e2e`. Expected: PASS, and all Week 1 e2e tests still pass (update any route that moved: LivePitch is now `#/practice`).
-- [ ] **Step 5: Voice-coach review** of the new strings. Apply its edits; tests reference `en.*`, not literals.
-- [ ] **Step 6: Commit.** `git commit -m "Add app shell, base styles, first-run routing and DB-locked screen"`
+- [x] **Step 2: Run the tests.** Expected: FAIL.
+- [x] **Step 3: Implement** the files above. Extend the debug hook with `repo` (only with `?debug=1`).
+- [x] **Step 4: Run the tests.** `npm run test:e2e`. Expected: PASS, and all Week 1 e2e tests still pass (update any route that moved: LivePitch is now `#/practice`).
+- [x] **Step 5: Voice-coach review** of the new strings. Apply its edits; tests reference `en.*`, not literals.
+- [x] **Step 6: Commit.** `git commit -m "Add app shell, base styles, first-run routing and DB-locked screen"`
 
 ---
 
