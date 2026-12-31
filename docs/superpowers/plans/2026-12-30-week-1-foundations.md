@@ -148,7 +148,7 @@
   export function feedbackZone(cents: number, tolCents: number, octaveFold: boolean): FeedbackZone;
   ```
 
-- [ ] **Step 1: Write the failing tests.** Use `toBeCloseTo(x, 6)` for floats.
+- [x] **Step 1: Write the failing tests.** Use `toBeCloseTo(x, 6)` for floats.
   - `hzToMidi(440) → 69`, `hzToMidi(220) → 57`, `hzToMidi(82.4069) → 40`.
   - `midiToHz(60) → 261.6256 (±1e-4)`.
   - `centsBetween(440, 220) → 1200`, `centsBetween(224, 220) → 31.196 (±1e-3)`.
@@ -166,10 +166,10 @@
     | `feedbackZone(1231, 50, true)` | `"on"` (folded) |
     | `feedbackZone(1231, 50, false)` | `"far"` |
 
-- [ ] **Step 2: Run the tests.** `npx vitest run tests/unit/pitch`. Expected: FAIL (modules missing).
-- [ ] **Step 3: Implement** the functions with the formulas in the Interfaces block.
-- [ ] **Step 4: Run the tests.** Expected: PASS.
-- [ ] **Step 5: Commit.** `git commit -m "Add pitch math and feedback zones"`
+- [x] **Step 2: Run the tests.** `npx vitest run tests/unit/pitch`. Expected: FAIL (modules missing).
+- [x] **Step 3: Implement** the functions with the formulas in the Interfaces block.
+- [x] **Step 4: Run the tests.** Expected: PASS.
+- [x] **Step 5: Commit.** `git commit -m "Add pitch math and feedback zones"`
 
 ---
 
