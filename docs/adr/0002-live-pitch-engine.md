@@ -1,7 +1,7 @@
 # ADR-0002: Live pitch engine (as built in Week 1)
 
 - **Status:** Accepted
-- **Date:** 2026-12-31 (amended 2026-12-31: D9, F-2, review fixes, D10, D11)
+- **Date:** 2026-12-31 (amended 2026-12-31: D9, F-2, review fixes, D10, D11, D12)
 - **Spec:** §6.1 (live engine parameters), §10.2 (latency budget), §10.5 (no allocation in the hot path), §11.1 (latency gate), §11.2 (accuracy validation)
 
 ## Context
@@ -124,7 +124,7 @@ That sums to about 2.9 + 23.2 + 5.8 + 5.8 + 3 ≈ 40 ms at 44.1 kHz, matching th
 | Hop 128 + guard 8 | 25.0–30.8. Flaky: fails 4 of 9 full-suite runs and 1 of 10 runs alone. |
 | **Hop 128 + guard 8 + pass-through** | **22.2–25.1. Passes 10/10 alone and 7/7 full-suite.** |
 
-Readings fall on 2.9 ms steps (128 samples at 44.1 kHz). Running the spec in isolation (it also failed alone) and adding trials beyond the plan's 20 were both rejected.
+Readings fall on 2.9 ms steps (128 samples at 44.1 kHz). Running the spec in isolation (it also failed alone) and adding trials beyond the plan's 20 were both rejected as fixes for the engine's latency. D12 later runs the spec after the rest of the suite, as a harness change made once the engine passed alone; it is not a substitute for this decision.
 
 **Decision.**
 
@@ -242,6 +242,42 @@ Otherwise D10's 2-frame rule applies unchanged.
 **Tests:** the "rising-edge onset confirmation" cases in `tests/unit/pitch/engine-glitch.test.ts`.
 
 **What remains.** Trial 1 still carries the start-up delivery delay. It is real for a note sung right after Start, so the probe keeps counting it. The measurement definition, the 30 ms gate and the 20 trials are unchanged.
+
+### D12: The latency spec runs alone, after the rest of the e2e suite (amendment, 2026-12-31)
+
+**Finding.** After D11 the spec passed alone in about 16 of 17 runs (p95 25.1, sometimes 28.0 or 22.2). In the full suite with Playwright's default 2 workers, QA saw one of two runs fail: p95 30.9 ms, with render p95 16.5 ms. A second headless Chromium was running engine and live-pitch specs at the same time. The gate takes nearest-rank p95 of 20 trials (the second-slowest), and readings fall on 2.9 ms steps, so two trials delayed one step by CPU contention fail the run. The engine is the same in both settings; only the competing browser differs.
+
+**Decision.** `playwright.config.ts` has two projects. `chromium` runs every spec except `latency.spec.ts`. `latency` runs only that spec and has `dependencies: ["chromium"]`, so Playwright starts it once all other tests have finished and nothing else runs alongside it. It stays inside `npm run test:e2e` and CI. The 30 ms gate, the 20 trials and the measurement definition are unchanged.
+
+**Why this is honest.** The target (§10) is one app on the learner's machine. A second headless browser running unrelated tests is test-harness load, not part of the product pipeline, so removing it measures the product more faithfully. It does not hide the start-up and main-thread costs that are real: trial 1 still pays the start-up delivery delay (D11), the app's own page and worker still run, and the probe is unchanged. D7's rejection of isolation still stands in its own context: there, the spec failed alone too, so isolation would have hidden a parameter problem.
+
+**Alternatives.**
+
+| Option | Result |
+| --- | --- |
+| Raise the limit | Rejected: binding. |
+| More trials | Rejected: the plan fixes 20 (D7). |
+| `--workers 1` for the whole suite | Rejected: slows every run to fix one spec, and depends on how the suite is invoked. |
+| `test.describe.configure({ mode: "serial" })` | Rejected: serial applies within the file only; the other worker still runs concurrently. |
+| Retries for the latency spec | Rejected: a retry until green weakens the gate more than removing outside load does. |
+| **Own project with `dependencies`** | **Accepted.** |
+
+**Costs.**
+
+- If any `chromium` test fails, Playwright skips the latency spec. The run is red anyway; fix the failure, or run the gate alone with `npx playwright test --project latency --no-deps`.
+- A file filter such as `npx playwright test tests/e2e/latency.spec.ts` still runs the whole `chromium` project first. Use `--project latency --no-deps` for a single run.
+- About 1 s is added to the suite, since the spec no longer overlaps other tests.
+
+**Evidence** (full suite, `PW_CHROMIUM_PATH=/opt/pw-browsers/chromium npm run test:e2e -- --trace off`, about 5 s apart; pipeline ms):
+
+| Run | p50 | p95 | max | Render p95 |
+| --- | --- | --- | --- | --- |
+| 1 | 22.2 | 25.1 | 25.1 | 13.9 |
+| 2 | 22.2 | 25.1 | 28.0 | 14.8 |
+| 3 | 22.2 | 25.1 | 30.9 | 14.9 |
+| 4 | 22.2 | 25.1 | 28.0 | 16.3 |
+
+Three attempts did not count. In one, three `tone.spec.ts` tests that were still in progress failed, so the latency spec was skipped as designed. In two, port 4173 was already in use by another session. Run 3's max of 30.9 ms was one trial, so the second-slowest was still 25.1.
 
 ## Consequences
 
