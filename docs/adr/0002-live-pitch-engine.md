@@ -1,7 +1,7 @@
 # ADR-0002: Live pitch engine (as built in Week 1)
 
 - **Status:** Accepted
-- **Date:** 2026-12-31 (amended 2026-12-31: D9, F-2, review fixes, D10, D11, D12)
+- **Date:** 2026-12-31 (amended 2026-12-31: D9, F-2, review fixes, D10, D11, D12, D13)
 - **Spec:** §6.1 (live engine parameters), §10.2 (latency budget), §10.5 (no allocation in the hot path), §11.1 (latency gate), §11.2 (accuracy validation)
 
 ## Context
@@ -24,7 +24,7 @@ This ADR records the engine as built, every deviation from the spec, and the evi
 | Window / hop | 1024 / **128** samples (spec: hop 256; see D7), at the device's native rate, no resampling | `src/audio/pitch-core.ts` |
 | Low-mode window | **1536** (spec: 2048; see D5). The ring stays 2048. | `src/audio/pitch-core.ts` |
 | Low-mode hysteresis | Enter after 3 consecutive qualifying frames below 110 Hz, once a full low window is buffered. Exit on the first qualifying frame above 130 Hz (D2, T9-2). | `src/audio/pitch-core.ts` |
-| Voicing gates | `clarity ≥ 0.90`, `rms ≥ noiseFloor + 12 dB`, 60 ≤ hz ≤ 1100 (unchanged from spec) | `src/domain/pitch/engine.ts` |
+| Voicing gates | `clarity ≥ 0.90`, `rms ≥ noiseFloor + 12 dB`, 60 ≤ hz ≤ 1100 (unchanged from spec). The floor the audio engine applies is capped at **−60 dBFS**, so the rms gate is never above −48 dBFS (D13). | `src/domain/pitch/engine.ts`, cap in `src/audio/engine.ts` |
 | Jump guard (amended 2026-12-31, D10, D11) | Replaces the octave-only guard. A frame more than **3** semitones from the last accepted note is held until it has lasted **3** consistent frames (**8** for a 12 ± 1 semitone jump). After silence, a first frame within **5** semitones of the last sung note is shown at once; otherwise **2** consistent frames are needed, and the earlier of the two may be a **rising-edge** frame (clarity ≥ **0.80**, every other gate passed; D11). Silences longer than 8 frames reset the reference | `src/domain/pitch/engine.ts` |
 | Smoothing | Median of the last 3 guard outputs on fractional MIDI (mean when only 2 are voiced), plus **onset pass-through**: a voiced frame after two unvoiced ones is shown as-is (D7) | `src/domain/pitch/engine.ts` |
 
@@ -278,6 +278,30 @@ Otherwise D10's 2-frame rule applies unchanged.
 | 4 | 22.2 | 25.1 | 28.0 | 16.3 |
 
 Three attempts did not count. In one, three `tone.spec.ts` tests that were still in progress failed, so the latency spec was skipped as designed. In two, port 4173 was already in use by another session. Run 3's max of 30.9 ms was one trial, so the second-slowest was still 25.1.
+
+### D13: The applied noise floor is capped at −60 dBFS (amendment, 2026-12-31)
+
+**Finding.** Spec §6.1 gates voicing at `rms ≥ noiseFloor + 12 dB` and the mic check (Task 6) measures the floor, but neither §6.1 nor §10 bounds it. In the final Week 2 review, a noisy mic check (fake mic at about −20 dBFS) set the floor near −20, so the gate sat near −8 dBFS and normal singing read as unvoiced for the rest of the session. The e2e "noisy room warns but continues" case, singing on the same input after the check, voiced **0 of 173** frames before the fix and **more than 90 %** after it.
+
+**Decision.** `src/audio/engine.ts` exports `NOISE_FLOOR_CAP_DB = -60` and `appliedNoiseFloor(db) = min(db, NOISE_FLOOR_CAP_DB)`. `AudioEngine.setNoiseFloor(db)` forwards the capped value to the domain `PitchEngine`, so every caller gets the cap: the mic check now, and Tasks 8–10 when they reapply the saved floor. The domain `PitchEngine.setNoiseFloor` stays a plain parameter (its unit tests set floors such as −40 on purpose). The mic check still saves the raw measured value as `noiseFloorDb` and uses it for the noisy-room warning (floor above −45 dBFS), so the learner is still told the room is noisy.
+
+**Alternatives.**
+
+| Option | Result |
+| --- | --- |
+| Cap in the mic check only | Rejected: later callers reapplying the saved floor would bypass it. |
+| Cap in the domain `PitchEngine` | Rejected: it is a pure parameter with tests at other floors; the cap is a device-policy choice. |
+| Save the capped value | Rejected: the noisy warning and later diagnosis need the real measurement. |
+| Block the session when the room is noisy | Rejected: the plan says a noisy room warns but continues. |
+| **Cap in `AudioEngine.setNoiseFloor`** | **Accepted.** |
+
+**Consequences.**
+
+- In a noisy room the gate stays at −48 dBFS, so a voice quieter than about −48 dBFS reads as unvoiced, and room noise above the gate can pass the rms gate. The clarity gate (0.90) is then the main defence against phantom notes from noise.
+- Floors are not clamped from below: a very quiet room (for example −90) gives a gate at −78 dBFS, as before. The default floor (−70) is under the cap and unchanged.
+- The value −60 is provisional. **Owner check:** in the next real-voice session, note the measured floor in the owner's room and whether soft singing reads as voiced; revisit the cap if quiet singing drops out or noise shows as notes.
+
+**Tests:** `tests/unit/audio/noise-floor-cap.test.ts`; the "noisy room warns but continues" case in `tests/e2e/mic-check.spec.ts`.
 
 ## Consequences
 
