@@ -1,8 +1,17 @@
 /**
  * Turns raw analyser frames into what the learner sees (spec §6.1, §10.1):
- * gates → octave-jump guard → 3-frame median. Pure: no DOM, no I/O, no clock.
- * Onset pass-through (ADR-0002 D7): a voiced frame whose two predecessors are both unvoiced skips
- * the median, so a line appears one hop sooner (an isolated voiced frame therefore shows once).
+ * gates → jump guard → 3-frame median. Pure: no DOM, no I/O, no clock.
+ *
+ * Jump guard (ADR-0002 amendment, 2026-12-31): real voices produce one- or two-frame readings far
+ * from the sung note (sub-harmonic picks), which drew vertical spikes. So:
+ * - a new note after silence is shown at once if it is within 5 semitones of the last sung note
+ *   (phrases usually restart nearby, so there is no added latency); otherwise only once two
+ *   consecutive frames agree (within 1 semitone);
+ * - inside a note, a frame more than 3 semitones from the last accepted one is held back until the
+ *   new pitch has lasted 3 frames (8 for octave jumps, spec §6.1); meanwhile the last accepted note
+ *   is shown, or nothing if the previous output was already silent;
+ * - after a silence longer than 8 frames the guard starts fresh, so no stale note is held.
+ * Onset pass-through (ADR-0002 D7) still applies to the guard's first output after silence.
  */
 import type { PitchFrame } from "../../audio/pitch-core";
 import { hzToMidi } from "./notes";
@@ -32,6 +41,18 @@ export interface PitchEngine {
   reset(): void;
 }
 
+/** A frame further than this from the last accepted note is a suspected glitch. */
+const JUMP_SEMITONES = 3;
+/** A non-octave jump is believed after this many consistent frames (about 9 ms at hop 128). */
+const JUMP_CONFIRM_FRAMES = 3;
+/** A first frame this close to the last sung note is trusted at once after silence. */
+const ONSET_TRUST_SEMITONES = 5;
+/** Otherwise a new note after silence is believed after this many consistent frames. */
+const ONSET_CONFIRM_FRAMES = 2;
+/** Frames count as consistent when within this many semitones of each other. */
+const CONSISTENT_SEMITONES = 1;
+/** After this many unvoiced frames in a row the guard forgets the last note. */
+const SILENCE_RESET_FRAMES = 8;
 /** An octave jump is 1200 ± 100 cents from the last accepted note. */
 const OCTAVE_SEMITONES = 12;
 const OCTAVE_TOLERANCE_SEMITONES = 1;
@@ -54,7 +75,14 @@ export function createPitchEngine(opts: EngineOptions = {}): PitchEngine {
   let noiseFloorDb = opts.noiseFloorDb ?? -70;
 
   let accepted: number | null = null;
-  let pending = 0;
+  /** The last accepted note, kept across silences (only reset() clears it). */
+  let lastSung: number | null = null;
+  /** The suspected new pitch and how many consistent frames it has lasted. */
+  let candidate: number | null = null;
+  let candidateFrames = 0;
+  let unvoicedRun = 0;
+  /** The guard's previous output. */
+  let lastGuarded: number | null = null;
   /** The two previous guard outputs. */
   let previous: number | null = null;
   let beforePrevious: number | null = null;
@@ -71,23 +99,49 @@ export function createPitchEngine(opts: EngineOptions = {}): PitchEngine {
     return passes ? hzToMidi(hz) : null;
   }
 
-  /** Holds the last accepted note until an octave jump has lasted long enough. */
-  function guardOctave(midi: number | null): number | null {
-    if (midi !== null && accepted !== null) {
-      const jump = Math.abs(midi - accepted);
-      if (Math.abs(jump - OCTAVE_SEMITONES) <= OCTAVE_TOLERANCE_SEMITONES) {
-        pending++;
-        if (pending < OCTAVE_CONFIRM_FRAMES) return accepted;
-      }
-    }
-    pending = 0;
-    if (midi !== null) accepted = midi;
+  /** Counts consistent frames of a suspected new pitch; returns how many it has lasted. */
+  function track(midi: number): number {
+    if (candidate !== null && Math.abs(midi - candidate) <= CONSISTENT_SEMITONES) candidateFrames++;
+    else candidateFrames = 1;
+    candidate = midi;
+    return candidateFrames;
+  }
+
+  function accept(midi: number): number {
+    accepted = midi;
+    lastSung = midi;
+    candidate = null;
+    candidateFrames = 0;
     return midi;
+  }
+
+  /** Lets a pitch through only once it is believable (see the file comment). */
+  function guardJumps(midi: number | null): number | null {
+    if (midi === null) {
+      unvoicedRun++;
+      candidate = null;
+      candidateFrames = 0;
+      if (unvoicedRun > SILENCE_RESET_FRAMES) accepted = null;
+      return null;
+    }
+    unvoicedRun = 0;
+    if (accepted === null) {
+      if (lastSung !== null && Math.abs(midi - lastSung) <= ONSET_TRUST_SEMITONES)
+        return accept(midi);
+      return track(midi) >= ONSET_CONFIRM_FRAMES ? accept(midi) : null;
+    }
+    const jump = Math.abs(midi - accepted);
+    if (jump <= JUMP_SEMITONES) return accept(midi);
+    const isOctave = Math.abs(jump - OCTAVE_SEMITONES) <= OCTAVE_TOLERANCE_SEMITONES;
+    const needed = isOctave ? OCTAVE_CONFIRM_FRAMES : JUMP_CONFIRM_FRAMES;
+    if (track(midi) >= needed) return accept(midi);
+    return lastGuarded === null ? null : accepted;
   }
 
   return {
     push(f) {
-      const guarded = guardOctave(gate(f));
+      const guarded = guardJumps(gate(f));
+      lastGuarded = guarded;
       // Onset pass-through: the first voiced frame after silence is shown at once.
       const midi =
         guarded !== null && previous === null && beforePrevious === null
@@ -109,7 +163,11 @@ export function createPitchEngine(opts: EngineOptions = {}): PitchEngine {
     },
     reset() {
       accepted = null;
-      pending = 0;
+      lastSung = null;
+      candidate = null;
+      candidateFrames = 0;
+      unvoicedRun = 0;
+      lastGuarded = null;
       previous = null;
       beforePrevious = null;
     },

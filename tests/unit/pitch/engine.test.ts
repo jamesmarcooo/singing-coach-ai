@@ -92,15 +92,15 @@ describe("PitchEngine gates", () => {
 
 describe("PitchEngine median-3", () => {
   it("removes a one-frame spike", () => {
-    expectMidi(run([57, 62, 57])[2], 57);
+    expectMidi(run([57, 57, 62, 57])[3], 57);
   });
 
   it("takes the mean when exactly two values are voiced", () => {
-    expectMidi(run([57, 58])[1], 57.5);
+    expectMidi(run([57, 57, 58])[2], 57.5);
   });
 
   it("stays voiced through one unvoiced frame", () => {
-    expectMidi(run([57, null, 57])[2], 57);
+    expectMidi(run([57, 57, null, 57])[3], 57);
   });
 
   it("is unvoiced after two unvoiced frames", () => {
@@ -113,25 +113,27 @@ describe("PitchEngine median-3", () => {
     const engine = createPitchEngine();
     run([57, 57, 57], engine);
     engine.reset();
-    // Median and octave guard are both empty: an octave away is taken as it is.
-    expectMidi(run([69], engine)[0], 69);
+    // Median and jump guard are both empty: an octave away is a fresh note (two frames to confirm).
+    expectMidi(run([69, 69], engine)[1], 69);
   });
 });
 
 describe("PitchEngine onset pass-through", () => {
-  it("shows the first frame of a voiced run at once", () => {
-    const out = run([null, null, 57]);
-    expectMidi(out[2], 57);
+  it("shows a new note as soon as the jump guard confirms it (second frame)", () => {
+    const out = run([null, null, 57, 57]);
+    expect(out[2]?.voiced).toBe(false);
+    expectMidi(out[3], 57);
   });
 
-  it("is voiced only at the frame of an isolated blip", () => {
+  it("never shows an isolated blip", () => {
     const out = run([null, null, 57, null]);
-    expect(out.map((frame) => frame.voiced)).toEqual([false, false, true, false]);
-    expectMidi(out[2], 57);
+    expect(out.map((frame) => frame.voiced)).toEqual([false, false, false, false]);
   });
 
-  it("passes through again after two unvoiced frames", () => {
-    expectMidi(run([57, 57, null, null, 62])[4], 62);
+  it("passes through again after two unvoiced frames once a far note is confirmed", () => {
+    const out = run([57, 57, null, null, 62, 62, 62]);
+    expect(out[5]?.voiced).toBe(false);
+    expectMidi(out[6], 62);
   });
 
   it("still median-smooths a pitch change inside a voiced run", () => {
@@ -169,8 +171,10 @@ describe("PitchEngine octave guard", () => {
   it.each([
     ["10.9", 67.9],
     ["13.1", 70.1],
-  ])("does not treat a %s semitone jump as an octave error", (_name, jump) => {
-    expectMidi(run([57, 57, jump, jump])[3], jump);
+  ])("does not treat a %s semitone jump as an octave error (3-frame confirm)", (_name, jump) => {
+    const out = run([57, 57, 57, jump, jump, jump, jump]);
+    expectMidi(out[4], 57);
+    expectMidi(out[6], jump);
   });
 
   it("restarts the pending count after a non-octave frame", () => {
@@ -178,9 +182,10 @@ describe("PitchEngine octave guard", () => {
     for (const frame of out.slice(1)) expectMidi(frame, 57);
   });
 
-  it("restarts the pending count after an unvoiced frame and keeps the last accepted note", () => {
+  it("after a dropout, shows nothing (not a stale or octave-wrong note) until the jump is confirmed", () => {
     const out = run([57, 57, 57, ...held(69, 7), null, ...held(69, 7)]);
-    for (const frame of out.slice(1)) expectMidi(frame, 57);
+    for (const frame of out) if (frame.voiced) expect(frame.midi).toBeCloseTo(57, 2);
+    expect(out.at(-1)?.voiced).toBe(false);
   });
 
   it("accepts any note as the first one after reset", () => {
