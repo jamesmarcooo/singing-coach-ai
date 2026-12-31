@@ -19,18 +19,32 @@ test.use({ launchOptions: fakeMic("silence.wav") });
 
 const startButton = (page: Page) => page.getByRole("button", { name: en.micCheckStart });
 const continueButton = (page: Page) => page.getByRole("button", { name: en.continue });
-/** Level step (~3 s) plus the 2 s quiet measurement, with slack for a loaded machine. */
+const readyButton = (page: Page) => page.getByRole("button", { name: en.micCheckReady });
+/** Lead-in plus the 2 s quiet measurement, with slack for a loaded machine. */
 const CHECK_TIMEOUT = 10_000;
+
+/** From the level step: the learner presses "Next" to start the quiet measurement. */
+async function toQuietStep(page: Page) {
+  await expect(page.getByText(en.micCheckLevel)).toBeVisible({ timeout: 3000 });
+  await readyButton(page).click();
+  await expect(page.getByText(en.micCheckQuiet)).toBeVisible();
+}
 
 test("quiet room passes", async ({ page }) => {
   await page.goto("/?debug=1#/mic-check");
   await expect(page.getByRole("heading", { name: en.micCheckTitle })).toBeVisible();
+  await expect(page.getByText(en.micCheckIntro)).toBeVisible();
   await startButton(page).click();
 
   await expect(page.getByText(en.micCheckLevel)).toBeVisible({ timeout: 3000 });
+  await expect(page.getByText(en.micCheckIntro)).toHaveCount(0);
   await expect(page.getByRole("meter", { name: en.micLevelLabel })).toBeVisible();
   await expect(page.getByLabel(en.micDeviceLabel)).toBeVisible();
-  await expect(page.getByText(en.micCheckQuiet)).toBeVisible({ timeout: CHECK_TIMEOUT });
+  await expect(page.getByText(en.micFallbackNotice)).toHaveCount(0);
+  // The level step waits for the learner: no quiet step until "Next" is pressed.
+  await page.waitForTimeout(3500);
+  await expect(page.getByText(en.micCheckQuiet)).toHaveCount(0);
+  await toQuietStep(page);
 
   await expect(page.getByText(en.micCheckGood)).toBeVisible({ timeout: CHECK_TIMEOUT });
   await expect(page.getByText(en.micCheckNoisy)).toHaveCount(0);
@@ -56,6 +70,7 @@ test("noisy room warns but continues", async ({ baseURL }) => {
     const page = await context.newPage();
     await page.goto("/?debug=1#/mic-check");
     await startButton(page).click();
+    await toQuietStep(page);
 
     await expect(page.getByText(en.micCheckNoisy)).toBeVisible({ timeout: CHECK_TIMEOUT });
     await expect(page.getByText(en.micCheckGood)).toHaveCount(0);
@@ -105,13 +120,14 @@ test("mic loss during check shows guidance", async ({ page }) => {
   await tryAgain.click();
   await expect(page.getByText(en.micCheckLevel)).toBeVisible({ timeout: 3000 });
   await expect(page.getByRole("alert")).toHaveCount(0);
+  await toQuietStep(page);
   await expect(page.getByText(en.micCheckGood)).toBeVisible({ timeout: CHECK_TIMEOUT });
 });
 
 test("mic loss during the quiet step shows guidance", async ({ page }) => {
   await page.goto("/?debug=1#/mic-check");
   await startButton(page).click();
-  await expect(page.getByText(en.micCheckQuiet)).toBeVisible({ timeout: CHECK_TIMEOUT });
+  await toQuietStep(page);
   await page.evaluate(() => window.__scai!.engine.context!.close());
   await expect(page.getByText(en.micUnknown)).toBeVisible({ timeout: 2000 });
   await expect(page.getByRole("button", { name: en.tryAgain })).toBeEnabled();
@@ -156,6 +172,7 @@ test("device choice is saved and used next time", async ({ page }) => {
   );
   expect(used).toBe(other);
   // The check still finishes on the new device.
+  await toQuietStep(page);
   await expect(page.getByText(en.micCheckGood)).toBeVisible({ timeout: CHECK_TIMEOUT });
 
   // Leave and come back: the next check opens the saved device.
@@ -170,4 +187,80 @@ test("device choice is saved and used next time", async ({ page }) => {
     ),
   ).toBe(other);
   await expect(select).toHaveValue(other);
+});
+
+test("a mic loss after the result keeps the result and Continue", async ({ page }) => {
+  await page.goto("/?debug=1#/mic-check");
+  await startButton(page).click();
+  await toQuietStep(page);
+  await expect(page.getByText(en.micCheckGood)).toBeVisible({ timeout: CHECK_TIMEOUT });
+
+  await page.evaluate(() => window.__scai!.engine.context!.close());
+  await expect(page.getByText(en.micUnknown)).toBeVisible({ timeout: 2000 });
+  // Unobtrusive: the result stays, and the guidance is not an alert.
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  await expect(page.getByText(en.micCheckGood)).toBeVisible();
+  await expect(page.getByRole("button", { name: en.tryAgain })).toBeEnabled();
+  await continueButton(page).click();
+  await expect(page).toHaveURL(/#\/warmup$/);
+});
+
+test("Start opens the mic inside the click", async ({ page }) => {
+  await page.addInitScript(() => {
+    const w = window as unknown as { __gum: number; __gumAtClickEnd: number[] };
+    w.__gum = 0;
+    w.__gumAtClickEnd = [];
+    const real = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+    navigator.mediaDevices.getUserMedia = (c) => {
+      w.__gum++;
+      return real(c);
+    };
+    // Window bubble listeners run after React's root listener, still inside the same click.
+    window.addEventListener("click", () => w.__gumAtClickEnd.push(w.__gum));
+  });
+  await page.goto("/?debug=1#/mic-check");
+  await page.evaluate(async () => {
+    const settings = window.__scai!.settings;
+    await settings.set("micDeviceId", "some-saved-id");
+    // A slow store, like the worker-backed Repo: reading it must not delay opening the mic.
+    const get = settings.get.bind(settings);
+    settings.get = (key) => new Promise((res) => setTimeout(() => res(get(key)), 100));
+  });
+  // Remount so the screen reads the saved id before the click (as after a reload).
+  await page.evaluate(() => (window.location.hash = "#/warmup"));
+  await page.evaluate(() => (window.location.hash = "#/mic-check"));
+  await page.waitForTimeout(300);
+  await startButton(page).click();
+  await expect(page.getByText(en.micCheckLevel)).toBeVisible({ timeout: 3000 });
+  const atClickEnd = await page.evaluate(
+    () => (window as unknown as { __gumAtClickEnd: number[] }).__gumAtClickEnd,
+  );
+  expect(atClickEnd[0]).toBe(1);
+});
+
+test("a device that fails to open is not saved", async ({ page }) => {
+  await page.goto("/?debug=1#/mic-check");
+  await startButton(page).click();
+  const select = page.getByLabel(en.micDeviceLabel);
+  await expect(select).toBeVisible({ timeout: 3000 });
+  await expect.poll(() => select.locator("option").count()).toBeGreaterThan(1);
+  const current = await select.inputValue();
+  const values = await select
+    .locator("option")
+    .evaluateAll((opts) => opts.map((o) => (o as HTMLOptionElement).value));
+  const other = values.find((v) => v !== current)!;
+
+  // That device is busy: opening it fails with a non-"missing" error.
+  await page.evaluate((bad) => {
+    const real = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+    navigator.mediaDevices.getUserMedia = (c) => {
+      const audio = c?.audio as MediaTrackConstraints | undefined;
+      const want = (audio?.deviceId as ConstrainDOMStringParameters | undefined)?.exact;
+      return want === bad ? Promise.reject(new DOMException("", "NotReadableError")) : real(c);
+    };
+  }, other);
+  await select.selectOption(other);
+
+  await expect(page.getByText(en.micUnknown)).toBeVisible({ timeout: 3000 });
+  expect(await page.evaluate(() => window.__scai!.settings.get("micDeviceId"))).toBeUndefined();
 });

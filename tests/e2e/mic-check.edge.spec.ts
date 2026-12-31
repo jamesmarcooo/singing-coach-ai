@@ -21,6 +21,13 @@ test.use({
 const CHECK_TIMEOUT = 10_000;
 const startButton = (page: Page) => page.getByRole("button", { name: en.micCheckStart });
 
+/** From the level step: the learner presses "Next" to start the quiet measurement. */
+async function toQuietStep(page: Page) {
+  await expect(page.getByText(en.micCheckLevel)).toBeVisible({ timeout: 3000 });
+  await page.getByRole("button", { name: en.micCheckReady }).click();
+  await expect(page.getByText(en.micCheckQuiet)).toBeVisible();
+}
+
 /** Counts getUserMedia calls in `window.__gumCalls`, optionally failing with a DOMException name. */
 async function wrapGetUserMedia(page: Page, failWith?: string) {
   await page.addInitScript((name) => {
@@ -39,11 +46,20 @@ const gumCalls = (page: Page) =>
 test("a saved mic that has gone falls back to the default mic", async ({ page }) => {
   await page.goto("/?debug=1#/mic-check");
   await page.evaluate(() => window.__scai!.settings.set("micDeviceId", "unplugged-device-id"));
+  // The screen reads the saved id on mount (so Start can open the mic inside the click): remount.
+  await page.evaluate(() => (window.location.hash = "#/warmup"));
+  await page.evaluate(() => (window.location.hash = "#/mic-check"));
   await startButton(page).click();
 
   await expect(page.getByText(en.micCheckLevel)).toBeVisible({ timeout: 3000 });
   await expect(page.getByText(en.micMissing)).toHaveCount(0);
+  await expect(page.getByText(en.micFallbackNotice)).toBeVisible();
   expect(await page.evaluate(() => window.__scai!.engine.running)).toBe(true);
+  // The saved choice is kept until the learner picks another mic.
+  expect(await page.evaluate(() => window.__scai!.settings.get("micDeviceId"))).toBe(
+    "unplugged-device-id",
+  );
+  await toQuietStep(page);
   await expect(page.getByText(en.micCheckGood)).toBeVisible({ timeout: CHECK_TIMEOUT });
 });
 
@@ -75,6 +91,7 @@ test("pressing Start twice opens the mic once and the check completes", async ({
   await wrapGetUserMedia(page);
   await page.goto("/?debug=1#/mic-check");
   await startButton(page).dblclick();
+  await toQuietStep(page);
   await expect(page.getByText(en.micCheckGood)).toBeVisible({ timeout: CHECK_TIMEOUT });
   expect(await gumCalls(page)).toBe(1);
   await expect(page.getByRole("alert")).toHaveCount(0);
@@ -83,7 +100,7 @@ test("pressing Start twice opens the mic once and the check completes", async ({
 test("leaving during the quiet step stops the mic and saves nothing", async ({ page }) => {
   await page.goto("/?debug=1#/mic-check");
   await startButton(page).click();
-  await expect(page.getByText(en.micCheckQuiet)).toBeVisible({ timeout: CHECK_TIMEOUT });
+  await toQuietStep(page);
 
   await page.evaluate(() => (window.location.hash = "#/warmup"));
   await expect.poll(() => page.evaluate(() => window.__scai!.engine.running)).toBe(false);
@@ -104,7 +121,7 @@ test("leaving during the level step does not start the quiet step later", async 
   await expect(page.getByText(en.micCheckLevel)).toBeVisible({ timeout: 3000 });
   await page.evaluate(() => (window.location.hash = "#/warmup"));
   await expect.poll(() => page.evaluate(() => window.__scai!.engine.running)).toBe(false);
-  // Past the 3 s level step and the 2 s window.
+  // Long past when a quiet step could have started and ended.
   await page.waitForTimeout(5500);
   expect(await page.evaluate(() => window.__scai!.settings.get("noiseFloorDb"))).toBeUndefined();
 });

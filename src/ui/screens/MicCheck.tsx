@@ -9,8 +9,8 @@ import type { MicSettingsStore } from "../mic-settings";
 /** Spec M1: noise floor window and the noisy-room threshold. */
 const QUIET_MS = 2000;
 const NOISY_ABOVE_DB = -45;
-/** How long the "say something" step shows before the quiet step starts on its own. */
-const LEVEL_STEP_MS = 3000;
+/** Pause after "Now stay quiet…" appears, so the click and the voice's tail aren't measured. */
+const QUIET_LEAD_MS = 300;
 
 /** Meter colour: neutral blue (§3.4, never red). */
 const LEVEL_COLOUR = "#2f6db5";
@@ -21,11 +21,9 @@ const MIC_MESSAGE: Record<MicErrorKind, string> = {
   unknown: en.micUnknown,
 };
 
-/** idle → starting → level (say something) → quiet (measuring) → done. */
+/** idle → starting → level (say something; the learner presses Next) → quiet (measuring) → done. */
 type Phase = "idle" | "starting" | "level" | "quiet" | "done";
 type Device = { id: string; label: string };
-
-const sleep = (ms: number) => new Promise<void>((res) => setTimeout(res, ms));
 
 async function listInputs(): Promise<Device[]> {
   if (!navigator.mediaDevices?.enumerateDevices) return [];
@@ -51,14 +49,25 @@ export function MicCheck({
   const [floorDb, setFloorDb] = useState<number | null>(null);
   const [devices, setDevices] = useState<Device[]>([]);
   const [deviceId, setDeviceId] = useState("");
+  /** The saved mic was missing, so the default one is in use (the saved id is kept). */
+  const [fellBack, setFellBack] = useState(false);
   /** Bumped by every new run, a loss and unmount; a stale run stops at its next await. */
   const run = useRef(0);
+  const phaseRef = useRef<Phase>("idle");
+  /** The saved device id, read on mount so Start can open the mic inside the click. */
+  const savedId = useRef<string | undefined>(undefined);
   /** True while this screen stops the engine to switch devices (not a loss). */
   const switching = useRef(false);
   const startedHere = useRef(false);
+  const leadTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const latestRms = useRef(-Infinity);
   const bar = useRef<HTMLDivElement>(null);
   const meter = useRef<HTMLDivElement>(null);
+
+  function go(next: Phase) {
+    phaseRef.current = next;
+    setPhase(next);
+  }
 
   const refreshDevices = useCallback(async () => {
     try {
@@ -70,6 +79,19 @@ export function MicCheck({
       // The picker is a convenience; the check works without it.
     }
   }, [engine]);
+
+  useEffect(() => {
+    let live = true;
+    settings.get("micDeviceId").then(
+      (id) => {
+        if (live) savedId.current = id;
+      },
+      () => {},
+    );
+    return () => {
+      live = false;
+    };
+  }, [settings]);
 
   // Keep only the latest rms; the meter samples it once per animation frame.
   useEffect(
@@ -96,15 +118,17 @@ export function MicCheck({
   }, [engine]);
 
   // A loss mid-check (ADR-0002 F-2) arrives with an error: show the guidance and "Try again".
+  // After the result, the result and Continue stay; the guidance shows beside them.
   useEffect(
     () =>
       engine.onState((s) => {
         if (s.running || switching.current) return;
         startedHere.current = false;
         run.current++;
+        clearTimeout(leadTimer.current);
         latestRms.current = -Infinity;
         if (s.error) setError(s.error.kind);
-        setPhase((prev) => (prev === "done" && !s.error ? prev : "idle"));
+        if (phaseRef.current !== "done") go("idle");
       }),
     [engine],
   );
@@ -123,6 +147,7 @@ export function MicCheck({
   useEffect(
     () => () => {
       run.current++;
+      clearTimeout(leadTimer.current);
       if (startedHere.current) {
         startedHere.current = false;
         engine.stop().catch(() => {});
@@ -131,44 +156,51 @@ export function MicCheck({
     [engine],
   );
 
-  /** Opens the mic, falling back to the default device if the saved one has gone. */
-  async function openMic(id: string | undefined): Promise<void> {
-    try {
-      await engine.start(id ? { deviceId: id } : undefined);
-    } catch (err) {
-      if (id && err instanceof MicError && err.kind === "no-device") {
-        await engine.start();
-        return;
-      }
-      throw err;
-    }
-  }
-
-  /** The whole check from the mic opening; `id` undefined uses the saved device. */
-  async function runCheck(id?: string): Promise<void> {
+  /**
+   * Opens the mic and moves to the level step. engine.start() is called synchronously, so a
+   * call from a click handler opens the mic inside the user gesture. `fallback` allows the
+   * default mic when `id` (the saved one) has gone; an explicit choice never falls back.
+   */
+  async function openAndListen(id: string | undefined, fallback: boolean): Promise<boolean> {
     const me = ++run.current;
     setError(null);
     setFloorDb(null);
-    setPhase("starting");
+    setFellBack(false);
+    go("starting");
+    // Someone else's running session isn't this screen's to stop on unmount.
+    const owns = !engine.running;
+    if (owns) startedHere.current = true;
+    let usedFallback = false;
     try {
-      const chosen = id ?? (await settings.get("micDeviceId"));
-      if (me !== run.current) return;
-      startedHere.current = true;
-      await openMic(chosen);
+      try {
+        await engine.start(id ? { deviceId: id } : undefined);
+      } catch (err) {
+        if (!(fallback && id && err instanceof MicError && err.kind === "no-device")) throw err;
+        if (me !== run.current) return false;
+        usedFallback = true;
+        await engine.start();
+      }
     } catch (err) {
-      if (me !== run.current || err instanceof StartCancelledError) return;
+      if (me !== run.current || err instanceof StartCancelledError) return false;
       startedHere.current = false;
       setError(err instanceof MicError ? err.kind : "unknown");
-      setPhase("idle");
-      return;
+      go("idle");
+      return false;
     }
-    if (me !== run.current) return;
-    setPhase("level");
+    if (me !== run.current) return false;
+    setFellBack(usedFallback);
+    go("level");
     void refreshDevices();
+    return true;
+  }
 
-    await sleep(LEVEL_STEP_MS);
+  async function measureQuiet(): Promise<void> {
+    const me = run.current;
+    go("quiet");
+    await new Promise<void>((res) => {
+      leadTimer.current = setTimeout(res, QUIET_LEAD_MS);
+    });
     if (me !== run.current) return;
-    setPhase("quiet");
     let db: number;
     try {
       db = await engine.measureNoiseFloor(QUIET_MS);
@@ -179,7 +211,7 @@ export function MicCheck({
     if (me !== run.current) return;
     engine.setNoiseFloor(db);
     setFloorDb(db);
-    setPhase("done");
+    go("done");
     try {
       await settings.set("noiseFloorDb", db);
     } catch {
@@ -190,25 +222,33 @@ export function MicCheck({
   async function chooseDevice(id: string): Promise<void> {
     setDeviceId(id);
     run.current++;
+    // stop() reports its state change synchronously; the flag keeps it from counting as a loss.
     switching.current = true;
-    try {
-      await engine.stop();
-    } catch {
-      // Teardown problems don't block opening the new device.
-    } finally {
-      switching.current = false;
-    }
+    const stopped = engine.stop().catch(() => {});
+    switching.current = false;
     startedHere.current = false;
-    void settings.set("micDeviceId", id).catch(() => {});
-    await runCheck(id);
+    // start() waits for the stop in flight.
+    const opened = await openAndListen(id, false);
+    await stopped;
+    if (!opened) return;
+    savedId.current = id;
+    setFellBack(false);
+    try {
+      await settings.set("micDeviceId", id);
+    } catch {
+      // Not saved this time; the mic still works for this check.
+    }
   }
 
   const live = phase === "level" || phase === "quiet" || phase === "done";
   const noisy = floorDb !== null && floorDb > NOISY_ABOVE_DB;
+  const lostAfterResult = phase === "done" && error !== null;
 
   return (
     <section>
       <h2>{en.micCheckTitle}</h2>
+
+      {phase === "idle" && <p>{en.micCheckIntro}</p>}
 
       {live && (
         <>
@@ -252,7 +292,15 @@ export function MicCheck({
         </>
       )}
 
-      {phase === "level" && <p>{en.micCheckLevel}</p>}
+      {phase === "level" && (
+        <>
+          {fellBack && <p>{en.micFallbackNotice}</p>}
+          <p>{en.micCheckLevel}</p>
+          <button type="button" onClick={() => void measureQuiet()}>
+            {en.micCheckReady}
+          </button>
+        </>
+      )}
       {phase === "quiet" && <p>{en.micCheckQuiet}</p>}
       {phase === "done" && (
         <>
@@ -269,10 +317,23 @@ export function MicCheck({
         </>
       )}
 
-      {error && <p role="alert">{MIC_MESSAGE[error]}</p>}
+      {lostAfterResult ? (
+        <>
+          <p>{MIC_MESSAGE[error]}</p>
+          <button type="button" onClick={() => void openAndListen(savedId.current, true)}>
+            {en.tryAgain}
+          </button>
+        </>
+      ) : (
+        error && <p role="alert">{MIC_MESSAGE[error]}</p>
+      )}
 
       {(phase === "idle" || phase === "starting") && (
-        <button type="button" disabled={phase === "starting"} onClick={() => void runCheck()}>
+        <button
+          type="button"
+          disabled={phase === "starting"}
+          onClick={() => void openAndListen(savedId.current, true)}
+        >
           {error ? en.tryAgain : en.micCheckStart}
         </button>
       )}
