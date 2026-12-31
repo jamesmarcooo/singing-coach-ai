@@ -358,13 +358,13 @@
   - `micCheckHeadphones` "Tip: wired earphones work best, and you'll need them for songs later."
   - `micDeviceLabel` "Microphone"; `continue` "Continue"; `tryAgain` "Try again"
 
-- [ ] **Step 1: Write the failing e2e tests.**
+- [x] **Step 1: Write the failing e2e tests.**
   - `quiet room passes` (`silence.wav`): Start → after the quiet step, `micCheckGood` shows, `settings.noiseFloorDb` ≤ −100, and Continue → `#/warmup`.
   - `noisy room warns but continues` (`tone-224hz.wav`): `micCheckNoisy` shows and Continue is enabled.
   - `mic loss during check shows guidance` (Review Focus 4): after Start, stop the track through the debug hook → `micUnknown` and "Try again"; "Try again" restarts the check.
   - `denied shows guidance`: a stubbed `getUserMedia` rejects `NotAllowedError` → `micDenied`.
-- [ ] **Step 2: Run the tests.** Expected: FAIL. **Step 3: Implement.** **Step 4: Run the tests.** Expected: PASS.
-- [ ] **Step 5: Voice-coach review** of the copy. **Step 6: Commit.** `git commit -m "Add mic and room check screen"`
+- [x] **Step 2: Run the tests.** Expected: FAIL. **Step 3: Implement.** **Step 4: Run the tests.** Expected: PASS.
+- [x] **Step 5: Voice-coach review** of the copy. **Step 6: Commit.** `git commit -m "Add mic and room check screen"`
 
 ---
 
@@ -383,7 +383,7 @@
   export function mulberry32(seed: number): () => number;
   export type MatchResult = { hit: boolean; timeToHitSec: number | null; meanAbsCents: number | null; voicedSec: number };
   export function scoreMatch(frames: readonly EngineFrame[], targetMidi: number,
-    opts?: { tolCents?: number /*100*/; octaveFold?: boolean /*true*/; holdSec?: number /*0.5*/; windowStart: number; windowSec?: number /*4*/; maxGapSec?: number /*0.03*/ }): MatchResult;
+    opts: { tolCents?: number /*100*/; octaveFold?: boolean /*true*/; holdSec?: number /*0.5*/; windowStart: number; windowSec?: number /*4*/; maxGapSec?: number /*0.03*/ }): MatchResult;
   // meanAbsCents over voiced frames in the window (folded when octaveFold); timeToHitSec = time from windowStart to the start of the first qualifying run
   export type StaircaseTrial = { baseMidi: number; deltaCents: number; higherFirst: boolean };
   export interface Staircase { next(): StaircaseTrial; answer(saidFirstHigher: boolean): void; readonly done: boolean;
@@ -397,7 +397,7 @@
   - A reversal is recorded when the direction of the delta change flips (down → up or up → down), using the delta **before** the change.
   - `next()` throws once `done`.
 
-- [ ] **Step 1: Write the failing tests.** Frames are synthetic at a 128/48000 s hop.
+- [x] **Step 1: Write the failing tests.** Frames are synthetic at a 128/48000 s hop.
   - `scoreMatch`:
     - 0.6 s within +40 cents → `hit`, with `timeToHitSec` ≈ the run start;
     - 0.4 s within tolerance → no hit;
@@ -412,8 +412,8 @@
     - `thresholdCents()` is the geometric mean of the last 6 reversals (hand-built sequence);
     - with a fixed `rng`, trials are reproducible, and `baseMidi` stays in root ± 3.
   - `comfortableRoot`: 2 s at MIDI 50.4 → 50; a median of 40 → clamped to 45; 0.5 s voiced → `null`.
-- [ ] **Step 2: Run the tests.** Expected: FAIL. **Step 3: Implement.** **Step 4: Run the tests.** Expected: PASS.
-- [ ] **Step 5: Commit.** `git commit -m "Add match scoring, listening staircase and comfortable-pitch capture"`
+- [x] **Step 2: Run the tests.** Expected: FAIL. **Step 3: Implement.** **Step 4: Run the tests.** Expected: PASS.
+- [x] **Step 5: Commit.** `git commit -m "Add match scoring, listening staircase and comfortable-pitch capture"`
 
 ---
 
