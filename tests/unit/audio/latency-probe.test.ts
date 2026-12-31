@@ -27,6 +27,7 @@ function silentEngine(overrides: Partial<AudioEngine> = {}) {
     setNoiseFloor: vi.fn(),
     measureNoiseFloor: vi.fn(async () => -120),
     muteBetween: vi.fn(),
+    pending: vi.fn(() => null),
     context: ctx,
     stream: null,
     running: false,

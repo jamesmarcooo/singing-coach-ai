@@ -54,6 +54,9 @@ function fakeContext(currentTime = 10) {
     state: "running",
     destination: { name: "destination" },
     resume: vi.fn(async () => {}),
+    close: vi.fn(async () => {
+      ctx.state = "closed";
+    }),
     addEventListener: vi.fn(),
     removeEventListener: vi.fn(),
     createOscillator() {
@@ -94,12 +97,17 @@ function fakeContext(currentTime = 10) {
   return { ctx: ctx as unknown as AudioContext, oscillators, gains, filters, connect, finish };
 }
 
-function fakeEngine(ctx: AudioContext | null, running: boolean) {
+function fakeEngine(
+  ctx: AudioContext | null,
+  running: boolean,
+  pending: () => Promise<void> | null = () => null,
+) {
   const muteBetween = vi.fn();
   const engine = {
     running,
     context: ctx,
     muteBetween,
+    pending,
   } as unknown as AudioEngine;
   return { engine, muteBetween };
 }
@@ -181,9 +189,11 @@ describe("createToneGenerator", () => {
     await p;
   });
 
-  it("uses a private context, with no mute, while the engine is stopped", async () => {
-    const f = fakeContext(3);
+  it("uses a private context, with no mute, and closes it once the last tone ends", async () => {
+    const made: ReturnType<typeof fakeContext>[] = [];
     const Ctor = vi.fn(function () {
+      const f = fakeContext(3);
+      made.push(f);
       return f.ctx;
     });
     vi.stubGlobal("AudioContext", Ctor);
@@ -192,17 +202,95 @@ describe("createToneGenerator", () => {
       const tone = createToneGenerator(engine);
       expect(Ctor).not.toHaveBeenCalled(); // lazily created
       const p = tone.play(57, 200, "pure");
-      await vi.waitFor(() => expect(f.oscillators).toHaveLength(1));
-      expect(muteBetween).not.toHaveBeenCalled();
-      f.finish();
-      await p;
-      const p2 = tone.play(57, 200, "pure");
-      await vi.waitFor(() => expect(f.oscillators).toHaveLength(2));
-      f.finish();
-      await p2;
+      const p2 = tone.play(59, 200, "pure"); // overlapping: same context
       expect(Ctor).toHaveBeenCalledTimes(1);
+      const f = made[0]!;
+      await vi.waitFor(() => expect(f.oscillators).toHaveLength(2));
+      expect(muteBetween).not.toHaveBeenCalled();
+      f.oscillators[0]!.onended?.();
+      await p;
+      expect(f.ctx.close).not.toHaveBeenCalled(); // a tone is still playing
+      f.oscillators[1]!.onended?.();
+      await p2;
+      expect(f.ctx.close).toHaveBeenCalledTimes(1);
+
+      // The next tone gets a fresh context.
+      const p3 = tone.play(57, 200, "pure");
+      expect(Ctor).toHaveBeenCalledTimes(2);
+      await vi.waitFor(() => expect(made[1]!.oscillators).toHaveLength(1));
+      made[1]!.finish();
+      await p3;
+      expect(made[1]!.ctx.close).toHaveBeenCalledTimes(1);
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+
+  it("waits for an engine start in flight and mutes on the engine's context", async () => {
+    const f = fakeContext(5);
+    const Ctor = vi.fn();
+    vi.stubGlobal("AudioContext", Ctor);
+    try {
+      let started!: () => void;
+      const start = new Promise<void>((r) => (started = r));
+      const state = { running: false, context: null as AudioContext | null };
+      const muteBetween = vi.fn();
+      const engine = {
+        get running() {
+          return state.running;
+        },
+        get context() {
+          return state.context;
+        },
+        muteBetween,
+        pending: () => (state.running ? null : start),
+      } as unknown as AudioEngine;
+      const p = createToneGenerator(engine).play(57, 600, "pure");
+      await Promise.resolve();
+      expect(f.oscillators).toHaveLength(0);
+      state.running = true;
+      state.context = f.ctx;
+      started();
+      await vi.waitFor(() => expect(f.oscillators).toHaveLength(1));
+      expect(Ctor).not.toHaveBeenCalled();
+      expect(muteBetween).toHaveBeenCalledTimes(1);
+      expect(muteBetween.mock.calls[0]![0]).toBeCloseTo(5.05, 9);
+      f.finish();
+      await p;
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("clamps attack and release to half of a very short tone", async () => {
+    const f = fakeContext(10);
+    const { engine } = fakeEngine(f.ctx, true);
+    const p = createToneGenerator(engine).play(57, 10, "pure");
+    const env = f.gains[f.gains.length - 1]!.gain.calls;
+    expect(env[0]).toEqual(["set", 0, expect.closeTo(10.05, 9)]);
+    expect(env[1]).toEqual(["ramp", 0.25, expect.closeTo(10.055, 9)]);
+    expect(env[2]).toEqual(["set", 0.25, expect.closeTo(10.055, 9)]);
+    expect(env[3]).toEqual(["ramp", 0, expect.closeTo(10.06, 9)]);
+    for (let i = 1; i < env.length; i++) expect(env[i]![2]).toBeGreaterThanOrEqual(env[i - 1]![2]);
+    f.finish();
+    await p;
+  });
+
+  it.each([0, -5, Number.NaN, Number.POSITIVE_INFINITY])("rejects a tone of %s ms", async (ms) => {
+    const f = fakeContext(10);
+    const { engine, muteBetween } = fakeEngine(f.ctx, true);
+    const tone = createToneGenerator(engine);
+    await expect(tone.play(57, ms)).rejects.toThrow(RangeError);
+    await expect(tone.playPair(57, 58, { toneMs: ms })).rejects.toThrow(RangeError);
+    expect(f.oscillators).toHaveLength(0);
+    expect(muteBetween).not.toHaveBeenCalled();
+  });
+
+  it("rejects a negative or invalid gap", async () => {
+    const f = fakeContext(10);
+    const { engine } = fakeEngine(f.ctx, true);
+    await expect(createToneGenerator(engine).playPair(57, 58, { gapMs: -1 })).rejects.toThrow(
+      RangeError,
+    );
   });
 });

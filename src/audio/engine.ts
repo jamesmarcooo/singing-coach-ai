@@ -33,16 +33,25 @@ export interface AudioEngine {
   setNoiseFloor(db: number): void;
   /**
    * Median raw rms (dBFS) of every frame, voiced or not, emitted over the next `ms` of context
-   * time (default 2000; spec M1). Does not change the floor. Rejects if the engine is not running
-   * or stops before the window ends. Digital silence reads as −120, never −Infinity.
+   * time (default 2000; spec M1). Does not change the floor. Rejects with a RangeError unless ms
+   * is a finite number > 0, and with an Error if the engine is not running or stops before the
+   * window ends. Digital silence reads as −120, never −Infinity. Frames inside a mute window are
+   * still measured (raw rms), so don't measure while a tone plays.
    */
   measureNoiseFloor(ms?: number): Promise<number>;
   /**
    * Frames with emittedAt in [fromCtxTime, toCtxTime] (context seconds, inclusive) are emitted
    * unvoiced (midi null) and skip the PitchEngine, which is reset at the first muted frame of each
-   * window (spec §3.2 M4). Windows are forgotten on stop.
+   * window (spec §3.2 M4). Each AudioContext has its own clock, so a window only applies to the
+   * session running when it was added: the call is ignored unless the engine is running, and
+   * windows are forgotten on stop and at every start.
    */
   muteBetween(fromCtxTime: number, toCtxTime: number): void;
+  /**
+   * A promise that settles (never rejects) once the start or stop in flight has finished, or null
+   * when none is. Lets callers that need the running context (e.g. ToneGenerator) wait for it.
+   */
+  pending(): Promise<void> | null;
   readonly context: AudioContext | null;
   /** The mic stream while the engine runs on the mic; null otherwise. */
   readonly stream: MediaStream | null;
@@ -229,6 +238,7 @@ export function createAudioEngine(): AudioEngine {
       s.source.connect(node);
       await resumed;
       ensureCurrent();
+      mutes.clear();
       running = true;
       watchForLoss(s);
       // The context may have been lost while starting; then this start fails like any other.
@@ -345,6 +355,9 @@ export function createAudioEngine(): AudioEngine {
     },
 
     measureNoiseFloor(ms = DEFAULT_NOISE_WINDOW_MS) {
+      if (!(Number.isFinite(ms) && ms > 0)) {
+        return Promise.reject(new RangeError(`Noise floor: window must be > 0 ms, got ${ms}`));
+      }
       const ctx = session?.ctx;
       if (!running || !ctx) {
         return Promise.reject(new Error("Noise floor: the engine is not running"));
@@ -356,7 +369,12 @@ export function createAudioEngine(): AudioEngine {
     },
 
     muteBetween(fromCtxTime, toCtxTime) {
-      mutes.add(fromCtxTime, toCtxTime);
+      if (running) mutes.add(fromCtxTime, toCtxTime);
+    },
+
+    pending() {
+      const p = starting ?? stopping;
+      return p ? p.then(noop, noop) : null;
     },
 
     get context() {

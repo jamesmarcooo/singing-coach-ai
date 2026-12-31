@@ -115,6 +115,69 @@ test.describe("with the 224 Hz tone as mic", () => {
     expect(r.voiced).toBeGreaterThan(20);
   });
 
+  test("measureNoiseFloor rejects an invalid window", async ({ page }) => {
+    await page.goto("/?debug=1");
+    const outcomes = await page.evaluate(async () => {
+      const { engine } = window.__scai!;
+      await engine.start();
+      const settle = (ms: number) =>
+        engine.measureNoiseFloor(ms).then(
+          () => "resolved",
+          (e: unknown) => `rejected:${(e as Error).name}`,
+        );
+      const r = [await settle(0), await settle(-10), await settle(Number.NaN)];
+      await engine.stop();
+      return r;
+    });
+    expect(outcomes).toEqual(["rejected:RangeError", "rejected:RangeError", "rejected:RangeError"]);
+  });
+
+  test("a mute window set while stopped does not carry into the next session", async ({ page }) => {
+    await page.goto("/?debug=1");
+    const voiced = await page.evaluate(async () => {
+      const { engine } = window.__scai!;
+      // The next session's clock starts near 0, so this would mute everything if it were kept.
+      engine.muteBetween(0, 1e6);
+      let n = 0;
+      const off = engine.onFrame((f) => {
+        if (f.voiced) n++;
+      });
+      await engine.start();
+      await new Promise((res) => setTimeout(res, 1000));
+      off();
+      await engine.stop();
+      return n;
+    });
+    expect(voiced).toBeGreaterThan(50);
+  });
+
+  test("a tone requested while the engine is starting is still muted", async ({ page }) => {
+    await page.goto("/?debug=1");
+    const r = await page.evaluate(async () => {
+      const { engine, tone } = window.__scai!;
+      const frames: { emittedAt: number; voiced: boolean }[] = [];
+      const off = engine.onFrame((f) => frames.push({ emittedAt: f.emittedAt, voiced: f.voiced }));
+      const started = engine.start();
+      const played = tone.play(45, 600);
+      await started;
+      await played;
+      const endAt = engine.context!.currentTime; // play() resolves at endAt (a few ms after)
+      await new Promise((res) => setTimeout(res, 500));
+      off();
+      await engine.stop();
+      const inside = frames.filter((f) => f.emittedAt >= endAt - 0.5 && f.emittedAt <= endAt);
+      return {
+        inside: inside.length,
+        insideVoiced: inside.filter((f) => f.voiced).length,
+        voicedAfter: frames.filter((f) => f.emittedAt > endAt + 0.1 && f.voiced).length,
+      };
+    });
+    test.info().annotations.push({ type: "starting", description: JSON.stringify(r) });
+    expect(r.inside).toBeGreaterThan(100);
+    expect(r.insideVoiced).toBe(0);
+    expect(r.voicedAfter).toBeGreaterThan(20);
+  });
+
   test("measureNoiseFloor rejects while the engine is stopped", async ({ page }) => {
     await page.goto("/?debug=1");
     const outcome = await page.evaluate(() =>
