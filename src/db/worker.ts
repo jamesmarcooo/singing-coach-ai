@@ -9,6 +9,7 @@ import sqlite3InitModule, {
   type Sqlite3Static,
 } from "@sqlite.org/sqlite-wasm";
 import { inspectDb } from "./inspect";
+import { replaceFile } from "./replace-file";
 import type {
   DbErrorCode,
   DbRequest,
@@ -107,11 +108,12 @@ async function importBytes(bytes: Uint8Array): Promise<null> {
   const current = requireOpen();
   try {
     current.db.close();
-    await current.pool.importDb(DB_FILE, bytes);
+    // Reads the closed file first and writes it back if the import fails part-way.
+    await replaceFile(current.pool, DB_FILE, bytes);
   } catch (err) {
     throw new OpError("query-failed", errorMessage(err));
   } finally {
-    // Reopen whatever is on disk now: the imported file, or the old one if import failed.
+    // Reopen the file: the imported data, or the previous data restored after a failed import.
     current.db = new current.pool.OpfsSAHPoolDb(DB_FILE);
   }
   return null;

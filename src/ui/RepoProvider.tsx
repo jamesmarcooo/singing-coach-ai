@@ -34,7 +34,7 @@ export function RepoProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
-  if (state.kind === "loading") return <p>{en.dbSpike.opening}</p>;
+  if (state.kind === "loading") return <p>{en.opening}</p>;
   if (state.kind === "failed") {
     return (
       <p role="alert" className="card">

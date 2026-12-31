@@ -85,7 +85,8 @@ export interface Repo {
   exportBackup(): Promise<Uint8Array>;
   /**
    * Replaces all stored data with the backup. Rejects with BackupError, leaving the data as it
-   * is, if the file isn't a backup this version of the app can read.
+   * is, if the file isn't a backup this version of the app can read. If writing the backup
+   * fails, the client puts the previous data back before rejecting (see `replaceFile`).
    */
   importBackup(bytes: Uint8Array): Promise<void>;
 }
@@ -330,7 +331,8 @@ export async function createSqliteRepo(
         try {
           await client.importBytes(bytes);
         } catch (err) {
-          // Even a failed import reopens the file, which turns foreign keys off again. If
+          // The client restores the previous data when an import fails, and reopens the file
+          // either way, which turns foreign keys off again. Migrating turns them back on. If
           // migrating fails too, the import error is still the one to report.
           await migrate(conn).catch(() => {});
           throw err;

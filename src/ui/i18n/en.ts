@@ -36,6 +36,7 @@ export const en = {
   homeFreePractice: "Free practice",
   homeSettings: "Settings",
   homeRedoFirstRun: "Redo the welcome steps",
+  opening: "Opening your saved data…",
   dbLocked:
     "It looks like your saved progress is open in another tab. Close any other Singing Coach tabs, then reload this one.",
   dbError: "Something stopped your saved progress from opening. Reload to try again.",

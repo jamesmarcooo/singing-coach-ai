@@ -112,8 +112,10 @@ describe("importBackup", () => {
   });
 });
 
-describe("node client", () => {
-  it("keeps the live database when an import fails", async () => {
+// These check the test client's side of the repo contract (a failed import or an inspect
+// leaves the live data alone). The worker's restore-on-failure is covered in replace-file.test.ts.
+describe("node test client (repo contract)", () => {
+  it("leaves the live data alone when an import fails", async () => {
     const huge = { byteLength: -1 } as unknown as Uint8Array;
     await expect(client.importBytes(huge)).rejects.toThrow();
     expect((await repo.profile.get())?.speakingMidi).toBe(50);
