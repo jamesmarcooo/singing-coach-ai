@@ -1,17 +1,36 @@
 // DB worker: owns the SQLite-wasm instance on the OPFS "SAH pool" VFS (spec D5).
 // The SAH pool needs no COOP/COEP headers (spec §5.4). Only one tab at a time can hold
 // the pool's sync access handles; a second tab fails to install the VFS and reports
-// "init-failed". `preserveOnInitFailure` makes sure that failure never wipes the data,
-// and we never retry with `clearOnInit`.
+// "init-failed". `preserveOnInitFailure` makes sure that failure never wipes the data.
+// The client may ask to open once more (a reload race); we never retry with `clearOnInit`.
 import sqlite3InitModule, {
   type Database,
   type SAHPoolUtil,
   type Sqlite3Static,
 } from "@sqlite.org/sqlite-wasm";
-import type { DbErrorCode, DbRequest, DbResponse, OpenInfo, QueryOut } from "./protocol";
+import { inspectDb } from "./inspect";
+import { replaceFile } from "./replace-file";
+import type {
+  DbErrorCode,
+  DbRequest,
+  DbResponse,
+  InspectOut,
+  OpenInfo,
+  QueryOut,
+} from "./protocol";
 
 const DB_FILE = "/scai.sqlite3";
 const VFS_NAME = "scai";
+
+const poolOptions: Parameters<Sqlite3Static["installOpfsSAHPoolVfs"]>[0] & {
+  /** Read by sqlite-wasm but missing from its types. */
+  forceReinitIfPreviouslyFailed: boolean;
+} = {
+  name: VFS_NAME,
+  preserveOnInitFailure: true,
+  // sqlite-wasm otherwise keeps returning the first failure for this VFS name.
+  forceReinitIfPreviouslyFailed: true,
+};
 
 type Opened = { sqlite3: Sqlite3Static; pool: SAHPoolUtil; db: Database };
 
@@ -35,10 +54,7 @@ function errorMessage(err: unknown): string {
 async function openOnce(): Promise<Opened> {
   try {
     const sqlite3 = await sqlite3InitModule();
-    const pool = await sqlite3.installOpfsSAHPoolVfs({
-      name: VFS_NAME,
-      preserveOnInitFailure: true,
-    });
+    const pool = await sqlite3.installOpfsSAHPoolVfs(poolOptions);
     const db = new pool.OpfsSAHPoolDb(DB_FILE);
     opened = { sqlite3, pool, db };
     return opened;
@@ -48,8 +64,11 @@ async function openOnce(): Promise<Opened> {
 }
 
 async function open(): Promise<OpenInfo> {
-  // A failed open stays failed for the life of this worker: no automatic retries.
-  opening ??= openOnce();
+  // The worker never retries by itself, but forgets a failure so the next request can try again.
+  opening ??= openOnce().catch((err: unknown) => {
+    opening = null;
+    throw err;
+  });
   const { sqlite3 } = await opening;
   return { sqliteVersion: sqlite3.version.libVersion, vfs: "opfs-sahpool" };
 }
@@ -89,14 +108,25 @@ async function importBytes(bytes: Uint8Array): Promise<null> {
   const current = requireOpen();
   try {
     current.db.close();
-    await current.pool.importDb(DB_FILE, bytes);
+    // Reads the closed file first and writes it back if the import fails part-way.
+    await replaceFile(current.pool, DB_FILE, bytes);
   } catch (err) {
     throw new OpError("query-failed", errorMessage(err));
   } finally {
-    // Reopen whatever is on disk now: the imported file, or the old one if import failed.
+    // Reopen the file: the imported data, or the previous data restored after a failed import.
     current.db = new current.pool.OpfsSAHPoolDb(DB_FILE);
   }
   return null;
+}
+
+/** Reads an in-memory copy of the bytes; the file in the pool is not involved. */
+function inspectBytes(bytes: Uint8Array): InspectOut {
+  const { sqlite3 } = requireOpen();
+  try {
+    return inspectDb(sqlite3, bytes);
+  } catch (err) {
+    throw new OpError("query-failed", errorMessage(err));
+  }
 }
 
 async function handle(req: DbRequest): Promise<DbResponse> {
@@ -110,6 +140,8 @@ async function handle(req: DbRequest): Promise<DbResponse> {
         return { id: req.id, ok: true, result: exportBytes() };
       case "import":
         return { id: req.id, ok: true, result: await importBytes(req.bytes) };
+      case "inspect":
+        return { id: req.id, ok: true, result: inspectBytes(req.bytes) };
     }
   } catch (err) {
     if (err instanceof OpError) {

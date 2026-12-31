@@ -18,10 +18,10 @@ const ASSUMED_SAMPLE_RATE = 48000;
 
 /** Zone colours (§3.4): green, amber with an arrow, soft blue. Never red. */
 const ZONE_STYLE: Record<FeedbackZone, { color: string; arrow: string }> = {
-  on: { color: "#1e7b34", arrow: "" },
-  "close-high": { color: "#a86200", arrow: en.arrowDown },
-  "close-low": { color: "#a86200", arrow: en.arrowUp },
-  far: { color: "#2f6db5", arrow: "" },
+  on: { color: "var(--zone-on)", arrow: "" },
+  "close-high": { color: "var(--zone-close)", arrow: en.arrowDown },
+  "close-low": { color: "var(--zone-close)", arrow: en.arrowUp },
+  far: { color: "var(--zone-far)", arrow: "" },
 };
 
 const MIC_MESSAGE: Record<MicErrorKind, string> = {

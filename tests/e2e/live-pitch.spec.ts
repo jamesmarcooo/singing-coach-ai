@@ -1,6 +1,7 @@
 import { fileURLToPath } from "node:url";
 import { expect, test, type Page } from "@playwright/test";
 import { en } from "../../src/ui/i18n/en";
+import { skipFirstRun } from "./support/first-run";
 import { chromiumLaunchOptions } from "./support/launch";
 // Brings the typed `window.__scai` global into scope.
 import type {} from "../../src/debug";
@@ -27,7 +28,7 @@ function isRed(cssColor: string): boolean {
 }
 
 test("live line follows the voice", async ({ page }) => {
-  await page.goto("/");
+  await skipFirstRun(page);
   await expect(page.getByText(en.prompt)).toBeVisible();
   await startButton(page).click();
 
@@ -80,7 +81,7 @@ test("live line follows the voice", async ({ page }) => {
 });
 
 test("target note is clamped to MIDI 40–76", async ({ page }) => {
-  await page.goto("/");
+  await skipFirstRun(page);
   const lower = page.getByRole("button", { name: en.lowerTarget });
   const raise = page.getByRole("button", { name: en.raiseTarget });
   await expect(page.getByTestId("target")).toContainText("A3");
@@ -102,7 +103,7 @@ test.describe("mic errors show guidance", () => {
       await page.addInitScript((errorName) => {
         navigator.mediaDevices.getUserMedia = () => Promise.reject(new DOMException("", errorName));
       }, name);
-      await page.goto("/");
+      await skipFirstRun(page);
       await startButton(page).click();
       await expect(page.getByText(message)).toBeVisible();
       await expect(startButton(page)).toBeEnabled();
@@ -114,7 +115,7 @@ test.describe("mic errors show guidance", () => {
     await page.addInitScript(() => {
       AudioWorklet.prototype.addModule = () => Promise.reject(new Error("addModule failed"));
     });
-    await page.goto("/");
+    await skipFirstRun(page);
     await startButton(page).click();
     await expect(page.getByText(en.micUnknown)).toBeVisible();
     await expect(startButton(page)).toBeEnabled();
@@ -126,7 +127,7 @@ test("Stop during a pending permission prompt re-enables Start at once", async (
     // A permission prompt the learner never answers.
     navigator.mediaDevices.getUserMedia = () => new Promise<MediaStream>(() => {});
   });
-  await page.goto("/");
+  await skipFirstRun(page);
   await startButton(page).click();
   await page.getByRole("button", { name: en.stop }).click();
   await expect(startButton(page)).toBeEnabled({ timeout: 1000 });
@@ -134,7 +135,7 @@ test("Stop during a pending permission prompt re-enables Start at once", async (
 });
 
 test("no red in feedback", async ({ page }) => {
-  await page.goto("/");
+  await skipFirstRun(page);
   await startButton(page).click();
   const lower = page.getByRole("button", { name: en.lowerTarget });
   const raise = page.getByRole("button", { name: en.raiseTarget });
@@ -171,7 +172,7 @@ test("no red in feedback", async ({ page }) => {
 test.describe("mid-session loss", () => {
   for (const how of ["track-ended", "context-suspended", "context-closed"] as const) {
     test(`${how} → micUnknown, Start enabled again`, async ({ page }) => {
-      await page.goto("/?debug=1");
+      await skipFirstRun(page);
       await startButton(page).click();
       await expect(page.getByTestId("readout")).toContainText("A3", { timeout: 3000 });
 
@@ -202,7 +203,7 @@ test.describe("mid-session loss", () => {
   }
 
   test("an engine stop from outside the screen returns the UI to idle", async ({ page }) => {
-    await page.goto("/?debug=1");
+    await skipFirstRun(page);
     await startButton(page).click();
     await expect(page.getByTestId("readout")).toContainText("A3", { timeout: 3000 });
     await page.evaluate(() => window.__scai!.engine.stop());

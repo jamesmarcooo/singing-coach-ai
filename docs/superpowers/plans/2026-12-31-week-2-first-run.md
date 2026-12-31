@@ -110,15 +110,15 @@
 
 - `0001_core` contains exactly the spec §8.1 DDL for `schema_migrations`, `settings`, `profile`, `session`, `attempt`, `note_event`, `pitch_trace`, `note_stats`, `range_result` and `baseline`, plus their indexes. Song tables (`song_override`, `user_song`, `chart`, `media_source`, `taste_*`, `recommendation_log`) and `coach_summary` come in later weeks' migrations.
 
-- [ ] **Step 1: Write the failing tests.**
+- [x] **Step 1: Write the failing tests.**
   - `migrates an empty database to v1`: `migrate()` returns `{ from: 0, to: 1 }`; `sqlite_master` lists the 10 tables; `schema_migrations` has one row with version 1.
   - `is idempotent`: a second `migrate()` returns `{ from: 1, to: 1 }` and changes nothing.
   - `runs each migration in one transaction`: a migration whose second statement is invalid SQL leaves `schemaVersion() === 0` and creates no tables (use a test-only migrations list via an optional `migrations` parameter).
   - `enforces foreign keys`: `PRAGMA foreign_keys = ON` is set by `migrate`. Deleting a `session` cascades to its `attempt` rows.
-- [ ] **Step 2: Run the tests.** `npx vitest run tests/unit/db/migrate.test.ts`. Expected: FAIL.
-- [ ] **Step 3: Implement** the DDL, the types, the runner (one Kysely transaction per migration, recording `applied_at` as an ISO string) and the Node client (wraps an in-memory `oo1.DB`, mapping to `QueryOut`).
-- [ ] **Step 4: Run the tests.** Expected: PASS.
-- [ ] **Step 5: Commit.** `git commit -m "Add schema v1 migrations and an in-memory SQLite test client"`
+- [x] **Step 2: Run the tests.** `npx vitest run tests/unit/db/migrate.test.ts`. Expected: FAIL.
+- [x] **Step 3: Implement** the DDL, the types, the runner (one Kysely transaction per migration, recording `applied_at` as an ISO string) and the Node client (wraps an in-memory `oo1.DB`, mapping to `QueryOut`).
+- [x] **Step 4: Run the tests.** Expected: PASS.
+- [x] **Step 5: Commit.** `git commit -m "Add schema v1 migrations and an in-memory SQLite test client"`
 
 ---
 
@@ -173,21 +173,21 @@
   - a worker `error` event maps to `init-failed` only while `open` is pending, and to `query-failed` afterwards;
   - `open()` retries **once** after **300 ms** when the first attempt fails with `init-failed`, without `clearOnInit`.
 
-- [ ] **Step 1: Write the failing repo tests** against `createNodeSqliteClient()`:
+- [x] **Step 1: Write the failing repo tests** against `createNodeSqliteClient()`:
   - `settings round-trip`: set then get `timbre`, `noiseFloorDb`; an unknown key returns `undefined`.
   - `profile upsert creates then patches`: the first upsert creates the row with defaults (`level "L0"`); a second upsert changes only the given fields.
   - `attempt with note events is atomic`: if a note event violates a constraint, neither the attempt nor any note event is stored.
   - `unfinished sessions are ignored` (Review Focus 1): a baseline saved for a session without `end()` is not returned by `latestCompleted()`; after `end()`, it is.
   - `lastWarmupDoneAt` returns the `started_at` of the latest session with `warmup_done = 1`, or `null`.
-- [ ] **Step 2: Write the failing client tests** with a fake `Worker`:
+- [x] **Step 2: Write the failing client tests** with a fake `Worker`:
   - a timeout calls `terminate()`;
   - an `error` event after a successful open rejects pending queries with `query-failed`, not `init-failed`;
   - a first `init-failed` followed by success opens on the second try, and the open request is sent exactly twice.
-- [ ] **Step 3: Run the tests.** Expected: FAIL.
-- [ ] **Step 4: Implement** `repo.ts`, `db-instance.ts` and the client changes. Point `DbSpike` at `getAppDb()` (its `spike_counter` table lives beside the core tables).
-- [ ] **Step 5: Add an e2e test** in `tests/e2e/db-spike.spec.ts`: `import restores a backup`. Count 2 → export → Add one (3) → import the exported file → reload → "Count: 2".
-- [ ] **Step 6: Run the tests.** `npm test && npx playwright test tests/e2e/db-spike.spec.ts`. Expected: PASS.
-- [ ] **Step 7: Commit.** `git commit -m "Add Repo over Kysely with a shared per-tab DB and ADR-0001 follow-ups"`
+- [x] **Step 3: Run the tests.** Expected: FAIL.
+- [x] **Step 4: Implement** `repo.ts`, `db-instance.ts` and the client changes. Point `DbSpike` at `getAppDb()` (its `spike_counter` table lives beside the core tables).
+- [x] **Step 5: Add an e2e test** in `tests/e2e/db-spike.spec.ts`: `import restores a backup`. Count 2 → export → Add one (3) → import the exported file → reload → "Count: 2".
+- [x] **Step 6: Run the tests.** `npm test && npx playwright test tests/e2e/db-spike.spec.ts`. Expected: PASS.
+- [x] **Step 7: Commit.** `git commit -m "Add Repo over Kysely with a shared per-tab DB and ADR-0001 follow-ups"`
 
 ---
 
@@ -230,16 +230,16 @@
   - `dbLocked`: "Your saved progress is open in another tab. Close that tab, then reload this one."
   - `dbError`: "Something stopped your saved progress from opening. Reload to try again."
 
-- [ ] **Step 1: Write the failing e2e tests.**
+- [x] **Step 1: Write the failing e2e tests.**
   - `fresh visit goes to welcome`: `goto("/")` lands on `#/welcome` with `welcomeTitle`; "Let's start" → `#/mic-check`.
   - `home after first run`: run `settings.set("firstRunDoneAt", …)` via a debug hook, reload → Home shows the three actions; "Free practice" shows the LivePitch Start button.
   - `second tab of the app shows locked message` (Review Focus 5): with tab 1 ready, tab 2 shows `en.dbLocked` within 7 s, and tab 1 still works.
   - `no red`: for every route, no element has a computed colour or background with R > 180, G < 100 and B < 100.
-- [ ] **Step 2: Run the tests.** Expected: FAIL.
-- [ ] **Step 3: Implement** the files above. Extend the debug hook with `repo` (only with `?debug=1`).
-- [ ] **Step 4: Run the tests.** `npm run test:e2e`. Expected: PASS, and all Week 1 e2e tests still pass (update any route that moved: LivePitch is now `#/practice`).
-- [ ] **Step 5: Voice-coach review** of the new strings. Apply its edits; tests reference `en.*`, not literals.
-- [ ] **Step 6: Commit.** `git commit -m "Add app shell, base styles, first-run routing and DB-locked screen"`
+- [x] **Step 2: Run the tests.** Expected: FAIL.
+- [x] **Step 3: Implement** the files above. Extend the debug hook with `repo` (only with `?debug=1`).
+- [x] **Step 4: Run the tests.** `npm run test:e2e`. Expected: PASS, and all Week 1 e2e tests still pass (update any route that moved: LivePitch is now `#/practice`).
+- [x] **Step 5: Voice-coach review** of the new strings. Apply its edits; tests reference `en.*`, not literals.
+- [x] **Step 6: Commit.** `git commit -m "Add app shell, base styles, first-run routing and DB-locked screen"`
 
 ---
 
@@ -267,7 +267,7 @@
   - Timbre radio buttons `soft` / `pure` (saved to settings).
   - "Delete all my data" is **not** in this week.
 
-- [ ] **Step 1: Write the failing tests.**
+- [x] **Step 1: Write the failing tests.**
   - Unit (Node client):
     - `rejects non-SQLite file` → `not-sqlite`, and existing rows are unchanged;
     - `rejects newer schema` (build a DB whose `schema_migrations` has version 99) → `newer-schema`, and existing rows are unchanged;
@@ -276,8 +276,8 @@
     - `export then import restores data`: profile `speakingMidi` 50 → export → upsert 60 → import the file → after reload it's 50;
     - `bad file shows message`: importing a `.txt` renamed `.sqlite` shows the `not-sqlite` copy;
     - `last backup shows after export`.
-- [ ] **Step 2: Run the tests.** Expected: FAIL. **Step 3: Implement.** **Step 4: Run the tests.** Expected: PASS.
-- [ ] **Step 5: Copy** (voice-coach approves):
+- [x] **Step 2: Run the tests.** Expected: FAIL. **Step 3: Implement.** **Step 4: Run the tests.** Expected: PASS.
+- [x] **Step 5: Copy** (voice-coach approves):
   - `exportBackup` "Export backup"; `importBackup` "Import backup"
   - `lastBackup(d)` "Last backup: {d}"; `noBackupYet` "No backup yet"
   - `importConfirm` "This replaces your current progress with the backup. Continue?"
@@ -285,7 +285,7 @@
   - `backupNewer` "That backup is from a newer version of the app. Update the app, then try again."
   - `backupCorrupt` "That backup couldn't be read. Your current progress is unchanged."
   - `timbreLabel` "Reference tone"; `timbreSoft` "Soft (voice-like)"; `timbrePure` "Pure"
-- [ ] **Step 6: Commit.** `git commit -m "Add settings screen with validated backup export and import"`
+- [x] **Step 6: Commit.** `git commit -m "Add settings screen with validated backup export and import"`
 
 ---
 

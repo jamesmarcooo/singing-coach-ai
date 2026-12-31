@@ -15,7 +15,7 @@ import {
 } from "kysely";
 import type { DbClient } from "./client";
 
-type QueryClient = Pick<DbClient, "query">;
+export type QueryClient = Pick<DbClient, "query">;
 
 /** A promise-queue mutex: callers get the lock strictly in request order. */
 class Mutex {
