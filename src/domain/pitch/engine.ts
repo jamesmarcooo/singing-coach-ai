@@ -1,6 +1,8 @@
 /**
  * Turns raw analyser frames into what the learner sees (spec §6.1, §10.1):
  * gates → octave-jump guard → 3-frame median. Pure: no DOM, no I/O, no clock.
+ * Onset pass-through (ADR-0002 D7): a voiced frame whose two predecessors are both unvoiced skips
+ * the median, so a line appears one hop sooner (an isolated voiced frame therefore shows once).
  */
 import type { PitchFrame } from "../../audio/pitch-core";
 import { hzToMidi } from "./notes";
@@ -33,8 +35,11 @@ export interface PitchEngine {
 /** An octave jump is 1200 ± 100 cents from the last accepted note. */
 const OCTAVE_SEMITONES = 12;
 const OCTAVE_TOLERANCE_SEMITONES = 1;
-/** A jump is believed once it has lasted this many consecutive frames. */
-const OCTAVE_CONFIRM_FRAMES = 4;
+/**
+ * A jump is believed once it has lasted this many consecutive frames: about 21–23 ms at hop 128,
+ * the same duration as spec §6.1's 4 frames at hop 256 (ADR-0002 D7).
+ */
+const OCTAVE_CONFIRM_FRAMES = 8;
 
 /** Median of the voiced values among three (mean of two); null unless at least two are voiced. */
 function median3(a: number | null, b: number | null, c: number | null): number | null {
@@ -83,7 +88,11 @@ export function createPitchEngine(opts: EngineOptions = {}): PitchEngine {
   return {
     push(f) {
       const guarded = guardOctave(gate(f));
-      const midi = median3(beforePrevious, previous, guarded);
+      // Onset pass-through: the first voiced frame after silence is shown at once.
+      const midi =
+        guarded !== null && previous === null && beforePrevious === null
+          ? guarded
+          : median3(beforePrevious, previous, guarded);
       beforePrevious = previous;
       previous = guarded;
       return {

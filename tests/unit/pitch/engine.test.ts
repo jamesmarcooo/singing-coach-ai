@@ -113,9 +113,36 @@ describe("PitchEngine median-3", () => {
     const engine = createPitchEngine();
     run([57, 57, 57], engine);
     engine.reset();
-    expect(run([57], engine)[0]?.voiced).toBe(false);
+    // Median and octave guard are both empty: an octave away is taken as it is.
+    expectMidi(run([69], engine)[0], 69);
   });
 });
+
+describe("PitchEngine onset pass-through", () => {
+  it("shows the first frame of a voiced run at once", () => {
+    const out = run([null, null, 57]);
+    expectMidi(out[2], 57);
+  });
+
+  it("is voiced only at the frame of an isolated blip", () => {
+    const out = run([null, null, 57, null]);
+    expect(out.map((frame) => frame.voiced)).toEqual([false, false, true, false]);
+    expectMidi(out[2], 57);
+  });
+
+  it("passes through again after two unvoiced frames", () => {
+    expectMidi(run([57, 57, null, null, 62])[4], 62);
+  });
+
+  it("still median-smooths a pitch change inside a voiced run", () => {
+    const out = run([57, 57, 57, 59, 59]);
+    expectMidi(out[3], 57);
+    expectMidi(out[4], 59);
+  });
+});
+
+/** `count` copies of one note, for building long runs. */
+const held = (midi: number, count: number) => Array<number>(count).fill(midi);
 
 describe("PitchEngine octave guard", () => {
   it.each([
@@ -123,20 +150,20 @@ describe("PitchEngine octave guard", () => {
     ["down", 45],
     ["11.1 semitones up", 68.1],
     ["12.9 semitones up", 69.9],
-  ])("rejects a short jump (%s)", (_name, jump) => {
-    const out = run([57, 57, 57, jump, jump, jump, 57]);
+  ])("rejects a jump that lasts 7 frames (%s)", (_name, jump) => {
+    const out = run([57, 57, 57, ...held(jump, 7), 57]);
     for (const frame of out.slice(1)) expectMidi(frame, 57);
   });
 
   it.each([
     ["up", 69],
     ["down", 45],
-  ])("accepts an octave jump on its 4th frame (%s)", (_name, jump) => {
-    const out = run([57, 57, 57, jump, jump, jump, jump, jump, jump]);
-    // Frame index 6 is the 4th pending one; the median follows one frame later.
-    expectMidi(out[6], 57);
-    expectMidi(out[7], jump);
-    expectMidi(out[8], jump);
+  ])("accepts an octave jump on its 8th frame (%s)", (_name, jump) => {
+    const out = run([57, 57, 57, ...held(jump, 10)]);
+    // Frame index 10 is the 8th pending one; the median follows one frame later.
+    for (const frame of out.slice(1, 11)) expectMidi(frame, 57);
+    expectMidi(out[11], jump);
+    expectMidi(out[12], jump);
   });
 
   it.each([
@@ -147,12 +174,12 @@ describe("PitchEngine octave guard", () => {
   });
 
   it("restarts the pending count after a non-octave frame", () => {
-    const out = run([57, 57, 57, 69, 69, 69, 57, 69, 69, 69]);
+    const out = run([57, 57, 57, ...held(69, 7), 57, ...held(69, 7)]);
     for (const frame of out.slice(1)) expectMidi(frame, 57);
   });
 
   it("restarts the pending count after an unvoiced frame and keeps the last accepted note", () => {
-    const out = run([57, 57, 57, 69, 69, 69, null, 69, 69, 69]);
+    const out = run([57, 57, 57, ...held(69, 7), null, ...held(69, 7)]);
     for (const frame of out.slice(1)) expectMidi(frame, 57);
   });
 
@@ -165,8 +192,8 @@ describe("PitchEngine octave guard", () => {
 
   it("clears the pending count on reset", () => {
     const engine = createPitchEngine();
-    run([57, 69, 69, 69], engine);
+    run([57, ...held(69, 7)], engine);
     engine.reset();
-    for (const frame of run([57, 57, 69, 69, 69], engine).slice(1)) expectMidi(frame, 57);
+    for (const frame of run([57, 57, ...held(69, 7)], engine).slice(1)) expectMidi(frame, 57);
   });
 });

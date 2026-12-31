@@ -8,11 +8,10 @@
  */
 import { PitchDetector } from "pitchy";
 import { describe, expect, test } from "vitest";
-import { PitchAnalyzer } from "../../src/audio/pitch-core";
+import { HOP, PitchAnalyzer } from "../../src/audio/pitch-core";
 import { constant, synth } from "../support/signals";
 
 const SR = 48000;
-const HOP = 256;
 const ANALYSES = 5000;
 const WARMUP = 5000;
 const THRESHOLD_BYTES = 64 * 1024;
@@ -27,11 +26,17 @@ function collect(): () => void {
 function heapGrowth(step: (i: number) => void, count: number): number {
   const gc = collect();
   for (let i = 0; i < WARMUP; i++) step(i);
-  gc();
-  const before = process.memoryUsage().heapUsed;
-  for (let i = 0; i < count; i++) step(i);
-  const after = process.memoryUsage().heapUsed;
-  return after - before;
+  // Round 0 is an unmeasured warm-up through the same loop as the measured round. V8 is still
+  // tiering up the first time through it, which grows the heap once. That is JIT work, not the
+  // steady-state allocation this test guards against (spec §10.5).
+  let growth = 0;
+  for (let round = 0; round < 2; round++) {
+    gc();
+    const before = process.memoryUsage().heapUsed;
+    for (let i = 0; i < count; i++) step(i);
+    growth = process.memoryUsage().heapUsed - before;
+  }
+  return growth;
 }
 
 // One hop per process() call, so each call produces exactly one frame (after the first 1024).
@@ -56,7 +61,8 @@ describe("audio hot path heap growth", () => {
     const growth = heapGrowth((i) => {
       analyzer.process(blocks[i % hops]!, 0, onFrame);
     }, ANALYSES);
-    expect(counts[0]).toBeGreaterThanOrEqual(WARMUP + ANALYSES - 4);
+    // The calls before the first full 1024 window yield no frame.
+    expect(counts[0]).toBeGreaterThanOrEqual(WARMUP + ANALYSES - 1024 / HOP);
     expect(counts[1]).toBeGreaterThan(WARMUP + ANALYSES - 100);
     expect(growth).toBeLessThan(THRESHOLD_BYTES);
   });

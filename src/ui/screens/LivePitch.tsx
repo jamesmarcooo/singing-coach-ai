@@ -13,8 +13,8 @@ const DEFAULT_TARGET = 57; // A3
 const TARGET_MIN = 40;
 const TARGET_MAX = 76;
 const TOLERANCE_CENTS = 50;
-/** 10 s of 256-sample hops at up to ~100 kHz. */
-const RING_CAPACITY = 4096;
+/** 10 s of 128-sample hops at up to ~100 kHz. */
+const RING_CAPACITY = 8192;
 
 /** Zone colours (§3.4): green, amber with an arrow, soft blue. Never red. */
 const ZONE_STYLE: Record<FeedbackZone, { color: string; arrow: string }> = {

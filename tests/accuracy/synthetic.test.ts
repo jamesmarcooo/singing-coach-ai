@@ -10,7 +10,7 @@
  * level. Frames in the first 50 ms after each onset are not scored for pitch.
  */
 import { beforeAll, describe, expect, test } from "vitest";
-import { PitchAnalyzer, type PitchFrame } from "../../src/audio/pitch-core";
+import { HOP, PitchAnalyzer, type PitchFrame } from "../../src/audio/pitch-core";
 import { createPitchEngine } from "../../src/domain/pitch/engine";
 import { midiToHz } from "../../src/domain/pitch/notes";
 import {
@@ -128,10 +128,10 @@ function withNoise(x: Float32Array, noise: Float32Array): Float32Array {
 
 /**
  * pitch-core emits its first frame once 1024 samples have arrived (the hop counter has passed
- * 256 by then), and one more every 256 samples after that, in either mode.
+ * HOP by then), and one more every HOP samples after that, in either mode.
  */
 function expectedFrameCount(samples: number): number {
-  return samples < 1024 ? 0 : Math.floor((samples - 1024) / 256) + 1;
+  return samples < 1024 ? 0 : Math.floor((samples - 1024) / HOP) + 1;
 }
 
 function runCell(

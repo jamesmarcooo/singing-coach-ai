@@ -45,7 +45,8 @@ export type PitchFrame = {
 
 export type AnalyzerMode = "normal" | "low";
 
-const HOP = 256;
+/** Samples between frames: one render quantum (ADR-0002 D7; spec §6.1 said 256). */
+export const HOP = 128;
 const NORMAL_WINDOW = 1024;
 /** ADR-0002 D5: about 2 periods at the engine's 60 Hz floor (spec §6.1 said 2048). */
 const LOW_WINDOW = 1536;
@@ -219,7 +220,7 @@ export class PitchAnalyzer {
   }
 
   /**
-   * Feed samples; calls onFrame once per completed hop of 256 samples, as soon as a full
+   * Feed samples; calls onFrame once per completed hop of HOP (128) samples, as soon as a full
    * 1024-sample window is available. `blockStartTime` = time (s) of input[0].
    * Frame objects are REUSED (one for voiced, one for unvoiced results): copy to keep one.
    */

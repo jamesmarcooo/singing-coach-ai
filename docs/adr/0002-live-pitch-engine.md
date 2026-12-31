@@ -2,14 +2,15 @@
 
 - **Status:** Proposed. Task 11 adds the accuracy table and the latency report, then sets this to Accepted.
 - **Date:** 2026-12-31
-- **Spec:** §6.1 (live engine parameters), §10.5 (no allocation in the hot path), §11.2 (accuracy validation)
+- **Spec:** §6.1 (live engine parameters), §10.2 (latency budget), §10.5 (no allocation in the hot path), §11.1 (latency gate), §11.2 (accuracy validation)
 
 ## Context
 
-Spec §6.1 sets out the live pitch engine: pitchy (MPM), a 1024 window with a 2048 low mode, a 256 hop, clarity and RMS gates, a 3-frame median and an octave-jump guard. Building it in Week 1 (Tasks 4–6) turned up three things:
+Spec §6.1 sets out the live pitch engine: pitchy (MPM), a 1024 window with a 2048 low mode, a 256 hop, clarity and RMS gates, a 3-frame median and an octave-jump guard. Building it in Week 1 (Tasks 4–9) turned up four things:
 
 - pitchy's `findPitch` allocates on every call, which breaks §10.5;
 - the first synthetic accuracy run found dropouts on low notes with vibrato;
+- the first latency run failed the CI gate (p95 pipeline ≤ 30 ms);
 - some details the spec leaves open needed rulings.
 
 This ADR records the engine as built and every deviation from the spec.
@@ -20,12 +21,12 @@ This ADR records the engine as built and every deviation from the spec.
 
 | Parameter | Value | Where |
 |---|---|---|
-| Normal window / hop | 1024 / 256 samples, at the device's native rate (no resampling) | `src/audio/pitch-core.ts` |
+| Normal window / hop | 1024 / **128** samples (spec: hop 256; see D7), at the device's native rate (no resampling) | `src/audio/pitch-core.ts` |
 | Low-mode window | **1536** (spec: 2048). See D5. | `src/audio/pitch-core.ts` |
 | Low-mode hysteresis | Enter after 3 consecutive qualifying frames below 110 Hz, once the ring holds a full low window. Exit on the first qualifying frame above 130 Hz. | `src/audio/pitch-core.ts` |
 | Voicing gates | `clarity ≥ 0.90`, `rms ≥ noiseFloor + 12 dB`, 60 ≤ hz ≤ 1100 | `src/domain/pitch/engine.ts` |
-| Octave guard | A jump of 12 ± 1 semitones from the last accepted note is held until it has lasted 4 frames (ruling T5-1) | `src/domain/pitch/engine.ts` |
-| Smoothing | Median of the last 3 guard outputs on fractional MIDI (mean when only 2 are voiced) | `src/domain/pitch/engine.ts` |
+| Octave guard | A jump of 12 ± 1 semitones from the last accepted note is held until it has lasted **8** frames, about 21–23 ms at hop 128, the same duration as the spec's 4 frames at hop 256 (ruling T5-1, D7) | `src/domain/pitch/engine.ts` |
+| Smoothing | Median of the last 3 guard outputs on fractional MIDI (mean when only 2 are voiced). **Onset pass-through:** a voiced frame whose two predecessors are both unvoiced is shown as-is (D7). | `src/domain/pitch/engine.ts` |
 
 The guard runs before the median. §6.1 lists median then guard. Guarding first keeps a short octave jump out of the median's input.
 
@@ -123,9 +124,82 @@ On top of that:
 
 No gate was loosened.
 
+### D7: Hop 256 → 128; octave confirmation 4 → 8 frames; onset pass-through in median-3 (deviation from §6.1; architect rulings after Task 9 and its fix round 2)
+
+**Finding.** The Task 9 probe measured p95 = 33.8 ms on three serial runs (p50 30.9, max 39.6) and 39.6 ms in the parallel e2e run. The gate is ≤ 30 ms. Setup: sawtooth 220 Hz, gain step, headless Chromium at 44.1 kHz; the metric is onset → main-thread receipt of the first voiced frame.
+
+That result sits at the floor the spec's own parameters allow:
+
+- The onset metric needs most of the 1024 window to hold tone (23.2 ms at 44.1 kHz) before clarity reaches 0.90.
+- It also pays for the onset's phase against the hop grid (up to one hop), for median-3's need of 2 voiced frames (one more hop), and for delivery (about 3 ms typical, up to 9).
+- At 44.1 kHz that sums to about 2.9 + 23.2 + 5.8 + 5.8 + 3 ≈ 40 ms worst case, which matches the measured max of 39.6.
+- §10.2's window row assumes half a window ("estimate refers to window centre"), and its budget leaves out the hop-phase wait. So with hop 256, the 30 ms gate cannot be met by construction.
+
+**Measured options.** Browser figures are p95 over 20 trials, three runs each; Chromium reads `currentTime` in 2.9 ms steps. Offline figures are onset → `emittedAt`, p95 over 64 onset phases, 44.1 kHz.
+
+| Option | Browser p95 (ms) | Offline p95 (ms) |
+|---|---|---|
+| As built (hop 256, median-3) | 33.8 / 33.8 / 33.8; parallel run 39.6 | 30.4 |
+| Median skipped for a voiced run's first frame | 30.9 / 30.9 / 28.0 (fails 2 of 3) | 24.6 |
+| **Hop 128** | **25.1 / 28.0 / 25.1; full parallel e2e 25.1 (12/12 pass)** | 24.8 |
+| Hop 128 plus first-frame pass-through | 25.1 / 22.2 / 22.2 | 21.9 |
+
+**Decision.** `HOP = 128` in `src/audio/pitch-core.ts`, so every 128-sample render quantum yields one frame. `OCTAVE_CONFIRM_FRAMES = 8` in `src/domain/pitch/engine.ts`, which keeps the spec's guard duration in time. `src/domain/pitch/engine.ts` also gets the **onset pass-through**: when the guard output is voiced and the two previous guard outputs are both unvoiced, emit it unchanged; otherwise use median-3 as before.
+
+- **Measurement definition unchanged:** the onset metric is the honest one for "the line appears when I start singing". The gate stays at ≤ 30 ms with 20 trials.
+
+**Fix round 2: hop 128 alone is flaky.**
+
+- Browser readings fall on 2.9 ms steps (25.0 / 27.9 / 30.8 ms). Two slow trials out of 20 push p95 to 30.8.
+- Measured failure rates: 4 of 9 full-suite runs, and 1 of 10 runs of the latency spec alone.
+- Isolating the spec doesn't help, because it fails even when run alone. Raising the trial count would deviate from the plan. Neither was adopted.
+
+**With pass-through added (hop 128, guard 8), the onset saves one more hop:**
+
+| Run set | Passed | p50 | p95 | max |
+|---|---|---|---|---|
+| Latency spec alone, `--repeat-each 10 --workers 1` | **10/10** | 22.2 every run | 25.1 every run | 25.1–30.9 |
+| Full e2e suite, separate invocations | **7/7** | 22.2 | 22.2–25.1 | up to 30.9 |
+
+- That leaves a margin of two 2.9 ms steps under the gate.
+- Three back-to-back full-suite invocations failed before any test ran: Vite's preview command lock ("Found another Vite preview process"). That is a harness problem, not latency. Pause briefly between local runs, or set `reuseExistingServer`.
+
+**What pass-through allows.** A voiced frame after silence is shown one hop earlier, unsmoothed. An isolated single voiced frame, one that passes clarity ≥ 0.90, the RMS gate and the octave guard, now shows for one frame (2.9 ms) instead of being suppressed: the next frame's median of [unvoiced, voiced, unvoiced] is unvoiced again. A pitch change inside a voiced run is still smoothed exactly as before.
+
+- In the synthetic suite those isolated frames are mostly correct-pitch frames in 10 dB noise, so RPA rises.
+- Noise-only tails produce none: FA in the 10 dB group stays at 0.
+- **Risk:** real-room one-frame specks. Scoring must not count events shorter than its minimum duration (note events are ≥ 250 ms, spec §6.2), so a speck can't affect scores.
+
+**Cost.**
+
+| | Hop 256 | Hop 128 |
+|---|---|---|
+| Analyses (and posted messages) at 48 kHz | 188/s | 375/s |
+| CPU, measured in Node | — | 65 µs per frame normal (2.5% of a core), 120 µs low mode (4.5%) |
+| Median-3 span | 11.6 ms | 5.8 ms |
+
+**Accuracy with hop 128** (synthetic suite, octave guard still at 4):
+
+| | Hop 256 | Hop 128 |
+|---|---|---|
+| Pooled clean | 0.9948 | 0.993 |
+| Pooled 10 dB | 0.8878 | 0.8865 |
+| Lowest clean cell | 0.9798 | 0.9767 |
+| 44.1 kHz pools (clean / 10 dB) | 0.997 / 0.9525 | 0.9953 / 0.9512 |
+
+- Octave errors stay at 0, and FA is lower (≤ 0.0037).
+- The only failure is the frame-count assertion, which is hop-dependent and must change to 128.
+- **Final configuration** (hop 128, guard 8, pass-through):
+  - pooled clean RPA 0.9938, FA 0.0027;
+  - pooled 10 dB RPA 0.9029, FA 0;
+  - 44.1 kHz pools 0.9953 / 0.9602;
+  - lowest clean-group cell 0.9829 (vib±60, 20 dB white);
+  - 0 octave errors; `low-male-vibrato` passes.
+
 ## Consequences
 
-- **Latency:** the low-mode window delay falls from 21.3 to 16 ms, which helps the §10 budget.
+- **Latency:** the low-mode window delay falls from 21.3 to 16 ms (D5). Hop 128 removes about 6 ms from onset detection (D7).
+- **Spec §10.2 needs correcting when it is next revised:** budget the analysis stage as onset detection (window fill + hop phase), not half a window. Use 2.7 ms for the smoothing row and 128 for the hop in §6.1 and §10.1.
 - **Frame time:** `t` jumps back when the analyser enters low mode. Before D5 the jump was 512 samples (10.7 ms); now it is (1536 − 1024)/2 = 256 samples (5.3 ms), with a matching jump forward on exit. Consumers such as the Task 8 pitch line must draw in arrival order, or clamp `t` so it never decreases.
 - **Known limit: wide vibrato on low notes.**
   - Started from silence, notes in the C2–A2 range (MIDI 36–45) with ±60¢ vibrato drop 0–36% of frames. The worst case is 44.1 kHz around MIDI 38–40.
@@ -142,6 +216,8 @@ No gate was loosened.
 ## Evidence
 
 - **Accuracy table:** TODO (Task 11). Re-run `npx vitest run tests/accuracy --silent=false` after the D5 change and paste the per-cell and pooled tables here.
-- **Latency report:** TODO (Task 11). p95 voice-to-screen on desktop Chrome, spec §10.
+- **Latency report:** TODO (Task 11). Paste the Task 9 probe output after D7 (preliminary numbers are in D7).
+  - The probe excludes mic hardware and input buffering. `renderMs` p50 is about 7–9 ms and p95 about 11–16 ms (receipt → next rAF).
+  - Estimate for the owner's voice-to-pixel target (p95 ≤ 60 ms): pipeline p95 ≈ 25–28 + mic 10–20 + rAF p95 ≈ 14 + scan-out 5–10 ≈ 54–72 ms worst-case sum, about 47 ms typical. This is to be confirmed by the manual loopback check (Task 11 Step 5).
 - **Heap test:** `tests/heap/pitch-core.heap.test.ts`.
-- **Rulings:** T4-1 to T4-5, T5-1, T6-1 and T6-2 in `.superpowers/sdd/2026-12-30-week-1-foundations/progress.md`. The Task 6 report sits in the same folder as `task-6-report.md`.
+- **Rulings:** T4-1 to T4-5, T5-1, T6-1, T6-2 and the Task 9 latency ruling (D7) in `.superpowers/sdd/2026-12-30-week-1-foundations/progress.md`. The Task 6 report sits in the same folder as `task-6-report.md`.

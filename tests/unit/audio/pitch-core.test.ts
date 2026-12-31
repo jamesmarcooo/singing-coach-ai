@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { PitchAnalyzer, type PitchFrame } from "../../../src/audio/pitch-core";
+import { HOP, PitchAnalyzer, type PitchFrame } from "../../../src/audio/pitch-core";
 import { addNoise, concat, constant, noiseOnly, silence, synth } from "../../support/signals";
 
 const BLOCK = 128;
@@ -59,6 +59,10 @@ describe("PitchAnalyzer", () => {
     expect(Math.abs(cents(medianHzAfter(frames, 0.05), 220))).toBeLessThanOrEqual(5);
   });
 
+  test("emits one frame per 128-sample render quantum (ADR-0002 D7)", () => {
+    expect(HOP).toBe(128);
+  });
+
   test("frame timing", () => {
     const sr = 48000;
     const start = 2.5;
@@ -72,7 +76,7 @@ describe("PitchAnalyzer", () => {
     expect(frames[0]!.emittedAt).toBeCloseTo(start + 1024 / sr, 9);
     expect(frames[0]!.t).toBeCloseTo(frames[0]!.emittedAt - 512 / sr, 9);
     for (let i = 1; i < frames.length; i++) {
-      expect(Math.abs(frames[i]!.emittedAt - frames[i - 1]!.emittedAt - 256 / sr)).toBeLessThan(
+      expect(Math.abs(frames[i]!.emittedAt - frames[i - 1]!.emittedAt - HOP / sr)).toBeLessThan(
         1e-9,
       );
     }
