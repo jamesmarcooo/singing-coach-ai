@@ -28,6 +28,21 @@ export const en = {
   arrowDown: "↓",
   /** Listening cue while running but no note has been heard for a moment. */
   noReading: 'Listening… hum or sing "ah".',
+  welcomeTitle: "Let's find your voice",
+  /** `*word*` marks emphasis. */
+  welcomeBody:
+    "We'll find *your* notes, not judge them. This takes about 6 minutes: a quick mic check, a gentle warm-up, then a few short listening and singing games.",
+  letsStart: "Let's start",
+  homeFreePractice: "Free practice",
+  homeSettings: "Settings",
+  homeRedoFirstRun: "Redo the first-run check",
+  dbLocked: "Your saved progress is open in another tab. Close that tab, then reload this one.",
+  dbError: "Something stopped your saved progress from opening. Reload to try again.",
+  settingsTitle: "Settings",
+  micCheckTitle: "Mic check",
+  warmupTitle: "Warm-up",
+  baselineTitle: "Baseline",
+  baselineResultTitle: "Your result",
   dbSpike: {
     title: "Storage spike",
     crossOriginIsolated: (value: boolean) => `crossOriginIsolated: ${String(value)}`,

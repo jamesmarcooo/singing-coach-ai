@@ -1,6 +1,7 @@
 import { fileURLToPath } from "node:url";
 import { expect, test } from "@playwright/test";
 import { en } from "../../src/ui/i18n/en";
+import { skipFirstRun } from "./support/first-run";
 import { chromiumLaunchOptions } from "./support/launch";
 // Brings the typed `window.__scai` global into scope.
 import type {} from "../../src/debug";
@@ -16,7 +17,7 @@ test.use({
 });
 
 test("engine emits voiced A3 frames from the mic", async ({ page }) => {
-  await page.goto("/?debug=1");
+  await skipFirstRun(page);
   await page.getByRole("button", { name: en.start }).click();
 
   const result = await page.evaluate(async () => {

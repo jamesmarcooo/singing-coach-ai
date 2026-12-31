@@ -1,11 +1,9 @@
 import { readFile } from "node:fs/promises";
 import { expect, test, type Page } from "@playwright/test";
+import { en } from "../../src/ui/i18n/en";
 
 // Each test gets a fresh browser context (fresh OPFS), so tests do not depend on order.
 // The second-tab test adds its own rows before opening the second tab.
-
-const LOCKED_MESSAGE =
-  "Couldn't open your saved data. Is the app open in another tab? Close it and reload.";
 
 async function openReady(page: Page) {
   await page.goto("/#/spike/db");
@@ -57,7 +55,8 @@ test("second tab reports locked storage", async ({ page, context }) => {
 
   const second = await context.newPage();
   await second.goto("/#/spike/db");
-  await expect(second.getByText(LOCKED_MESSAGE)).toBeVisible({ timeout: 7000 });
+  // The app-wide RepoProvider refuses the tab before the spike page renders.
+  await expect(second.getByText(en.dbLocked)).toBeVisible({ timeout: 7000 });
 
   // Re-read storage from scratch: the second tab's failed open must not have wiped anything,
   // and the first tab must still be able to write.

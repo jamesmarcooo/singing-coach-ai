@@ -1,0 +1,98 @@
+/* Base styles. No red anywhere: it reads as failure to beginners (spec §3.4). */
+:root {
+  --zone-on: #1e7b34;
+  --zone-close: #a86200;
+  --zone-far: #2f6db5;
+  --ink: #1e293b;
+  --muted: #475569;
+  --surface: #f1f5f9;
+  --page: #ffffff;
+  --accent: #1f4e85;
+
+  color-scheme: light;
+  font-family:
+    system-ui,
+    -apple-system,
+    "Segoe UI",
+    Roboto,
+    "Helvetica Neue",
+    Arial,
+    sans-serif;
+  font-size: 18px;
+  line-height: 1.5;
+  color: var(--ink);
+  background: var(--page);
+}
+
+body {
+  max-width: 720px;
+  margin: 0 auto;
+  padding: 0 1rem 2rem;
+}
+
+iframe {
+  max-width: 100%;
+}
+
+button,
+.button,
+input::file-selector-button {
+  display: inline-block;
+  padding: 0.5rem 1.1rem;
+  border: 2px solid var(--accent);
+  border-radius: 0.5rem;
+  font: inherit;
+  font-weight: 600;
+  text-decoration: none;
+  color: var(--page);
+  background: var(--accent);
+  cursor: pointer;
+}
+
+.button.secondary,
+button.secondary,
+input::file-selector-button {
+  color: var(--accent);
+  background: var(--page);
+}
+
+button:disabled {
+  border-color: var(--muted);
+  color: var(--muted);
+  background: var(--surface);
+  cursor: default;
+}
+
+a {
+  color: var(--accent);
+}
+
+:focus-visible {
+  outline: 3px solid var(--zone-far);
+  outline-offset: 2px;
+}
+
+.card {
+  padding: 1.25rem 1.5rem;
+  border-radius: 0.75rem;
+  background: var(--surface);
+}
+
+.actions {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0.75rem;
+  text-align: center;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
