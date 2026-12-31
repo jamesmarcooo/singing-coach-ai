@@ -224,7 +224,7 @@ Otherwise D10's 2-frame rule applies unchanged.
 - `reset()` clears it.
 - 0.80 is a constant (`RISING_EDGE_CLARITY`), not an `EngineOptions` field.
 
-**Why this doesn't bring back spikes.** Only a frame that passed every gate is ever shown. Two consecutive agreeing frames are still needed; only the earlier one's clarity threshold drops from 0.90 to 0.80. The D10 glitch tests pass unchanged.
+**Why this doesn't bring back spikes.** Only a frame that passed every gate is ever shown. Two consecutive agreeing frames are still needed; only the earlier one's clarity threshold drops from 0.90 to 0.80. A wrong first reading that does get through can be held by the jump guard for up to 9 frames before the next note is accepted (see Known limits). The D10 glitch tests pass unchanged.
 
 **Alternatives** (headless Chromium, 44.1 kHz; p95 in ms):
 
@@ -265,7 +265,11 @@ Otherwise D10's 2-frame rule applies unchanged.
   - In white noise at 10 dB the NSDF peak tops out at about S/(S+N) ≈ 0.91, so vibrato pushes frames under the 0.90 clarity gate.
   - Cells under 0.80: vib±30 white 0.792, vib±60 white 0.541. The pooled gate passes.
   - Revisit with the vocadito and owner-recording runs (§11.2).
-- **Real-voice onsets after D11:** a wrong-pitch reading preceded by a 0.80–0.90 frame at the same wrong pitch now shows one hop earlier than under D10. Only synthetic tests and an oscillator probe cover this. Re-check in the owner's next real-voice session.
+- **Real-voice onsets after D11:** a wrong-pitch reading preceded by a 0.80–0.90 frame at the same wrong pitch is now shown, where D10 would have needed a second gated frame.
+  - QA measured the worst case: input `[–, –, 45 @ 0.85, 45 @ 0.95, 57 × 12]` shows MIDI 45 for **9 frames** (≈ 26 ms at 44.1 kHz) until the jump guard accepts 57. The D10 engine showed nothing until 57.
+  - The oscillator probe saw no off-pitch frame with clarity ≥ 0.90 in 500 onsets. Only synthetic tests and the probe cover this.
+  - Re-check in the owner's next real-voice session: the first note after Start, or after a long silence, more than 5 semitones from the last note.
+  - Candidate tightening if spikes appear: require the rising-edge frame's rms to be within a few dB of the gated frame.
 - **Periodic room noise** (mains hum, fan tones): untested for phantom notes. Covered by real recordings in M1.
 - **Bluetooth headsets:** high input latency, and using the headset mic usually switches it to the narrow-band HFP profile (8 or 16 kHz). Out of the latency target; the UI should recommend a wired or built-in mic.
 - **Safari and Firefox:** unverified. Their spec target is p95 ≤ 80 ms.
