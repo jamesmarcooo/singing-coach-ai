@@ -306,6 +306,7 @@
     setNoiseFloor(db: number): void;
     measureNoiseFloor(ms?: number /*2000*/): Promise<number>; // median rms (dBFS) of frames over ms; does not change the floor
     muteBetween(fromCtxTime: number, toCtxTime: number): void; // frames with emittedAt in [from, to] are emitted unvoiced (midi null); PitchEngine.reset() at the first muted frame
+    pending(): Promise<void> | null; // added in Task 5: the start in flight, so a tone can wait for it and register its mute
   }
   // tone.ts
   export type Timbre = "soft" | "pure";
@@ -318,17 +319,17 @@
   export function createToneGenerator(engine: AudioEngine): ToneGenerator; // uses engine.context while running, else a private AudioContext
   ```
 
-- [ ] **Step 1: Write the failing unit tests** for `toneSchedule(10, 600)`: `startAt 10.05`, `endAt 10.65`, `muteUntil 10.73`.
-- [ ] **Step 2: Write the failing e2e tests** (fake mic `tone-224hz.wav`, `?debug=1`):
+- [x] **Step 1: Write the failing unit tests** for `toneSchedule(10, 600)`: `startAt 10.05`, `endAt 10.65`, `muteUntil 10.73`.
+- [x] **Step 2: Write the failing e2e tests** (fake mic `tone-224hz.wav`, `?debug=1`):
   - `tone mutes the mic`: start the engine, wait until frames are voiced, `tone.play(45, 600)`. Every frame with `emittedAt` in `[startAt, muteUntil]` is unvoiced, and voiced frames resume within 300 ms after `muteUntil`.
   - `noise floor measurement`: with `silence.wav`, `measureNoiseFloor(1000)` ≤ −100; with `tone-224hz.wav`, it is > −45.
-- [ ] **Step 3: Run the tests.** Expected: FAIL.
-- [ ] **Step 4: Implement.**
+- [x] **Step 3: Run the tests.** Expected: FAIL.
+- [x] **Step 4: Implement.**
   - Tone graph: oscillator(s) → (soft: 2.5 kHz low-pass) → gain envelope (0 → 0.25 over 10 ms, hold, → 0 over 10 ms) → `ctx.destination`.
   - Mute windows live in the engine's main-thread frame handler; the worklet is not touched.
   - Expose `tone` on the debug hook.
-- [ ] **Step 5: Run the tests.** Expected: PASS. Also rerun `tests/e2e/latency.spec.ts`; the gate must still pass.
-- [ ] **Step 6: Commit.** `git commit -m "Add noise-floor measurement, tone muting and ToneGenerator"`
+- [x] **Step 5: Run the tests.** Expected: PASS. Also rerun `tests/e2e/latency.spec.ts`; the gate must still pass.
+- [x] **Step 6: Commit.** `git commit -m "Add noise-floor measurement, tone muting and ToneGenerator"`
 
 ---
 
