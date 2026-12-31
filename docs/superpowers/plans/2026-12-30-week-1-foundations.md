@@ -296,7 +296,7 @@
   - **Octave guard:** if a gated-voiced frame's MIDI differs from the last accepted MIDI by 12 ± 1 semitones, it is *pending*; the guard emits the last accepted MIDI instead. On the 4th consecutive pending frame, accept the new octave.
   - **Median-3:** over the last 3 guard outputs. `voiced` = at least 2 of 3 are voiced; `midi` = the median of the voiced values (mean when two).
 
-- [ ] **Step 1: Write the failing tests.** Helper `f(hz, clarity = 0.95, rms = -30)`.
+- [x] **Step 1: Write the failing tests.** Helper `f(hz, clarity = 0.95, rms = -30)`.
   - Gate:
     - `clarity 0.89 → voiced false`;
     - `rms -59 with floor -70 → voiced false`, while `rms -58 → voiced true` (after median fill);
@@ -308,10 +308,10 @@
     - `[57,57,57,69,69,69,69,69,69]` → the last output `midi` is 69.
   - Voicing hangover: `[voiced, unvoiced, voiced]` → the third output is voiced; `[voiced, unvoiced, unvoiced]` → the third is unvoiced.
   - `reset()` clears history, so the next single voiced frame outputs `voiced false` (needs 2 of 3).
-- [ ] **Step 2: Run the tests.** Expected: FAIL.
-- [ ] **Step 3: Implement** per the pipeline order above.
-- [ ] **Step 4: Run the tests.** Expected: PASS.
-- [ ] **Step 5: Commit.** `git commit -m "Add PitchEngine with gates, octave guard and median smoothing"`
+- [x] **Step 2: Run the tests.** Expected: FAIL.
+- [x] **Step 3: Implement** per the pipeline order above.
+- [x] **Step 4: Run the tests.** Expected: PASS.
+- [x] **Step 5: Commit.** `git commit -m "Add PitchEngine with gates, octave guard and median smoothing"`
 
 ---
 
