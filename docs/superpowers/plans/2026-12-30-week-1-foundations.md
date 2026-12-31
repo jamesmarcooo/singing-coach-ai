@@ -201,21 +201,21 @@
   - `tone-224hz.wav`: 3 s sine, amp 0.3.
   - `silence.wav`: 3 s of silence.
 
-- [ ] **Step 1: Write the failing tests.**
+- [x] **Step 1: Write the failing tests.**
   - `rms(synth("sine", constant(220), 1, 48000, 0.5))` ≈ `0.5/√2` (±1e-3).
   - The measured SNR of `addNoise(sine, 10, "white", 1)` is 10 dB (±0.3).
   - The same `seed` gives identical output.
   - `synth("vowel-a", …)` has its largest FFT peak near F1 = 700 Hz for f0 = 110 Hz (the peak harmonic lies within 550–850 Hz).
   - `encodeWavPcm16` output starts with ASCII `"RIFF"`, has `"WAVE"` at byte 8, reads sample rate 48000 at bytes 24–27 (little-endian), and has length `44 + 2·n`.
-- [ ] **Step 2: Run the tests.** `npx vitest run tests/unit/support`. Expected: FAIL.
-- [ ] **Step 3: Implement.**
+- [x] **Step 2: Run the tests.** `npx vitest run tests/unit/support`. Expected: FAIL.
+- [x] **Step 3: Implement.**
   - Synthesise by phase accumulation, `φ += 2π·f0(t)/sr`, so vibrato curves stay continuous.
   - `saw` and `vowel-*` sum harmonics `k·f0 < 5000 Hz`.
   - Vowel harmonic amplitude = `(1/k) · Σ_formants 1/(1 + ((k·f0 − F)/100)²)`, with formants (Hz): a = (700, 1220, 2600), i = (270, 2290, 3010), u = (300, 870, 2240).
   - Noise uses a seeded mulberry32 PRNG with Box–Muller. Pink noise is the Paul Kellet filter.
   - `addNoise` scales the noise RMS to `rms(x)/10^(snr/20)`.
-- [ ] **Step 4: Run the tests.** Expected: PASS. Then `npm run fixtures` and confirm both WAVs exist.
-- [ ] **Step 5: Commit.** `git commit -m "Add synthetic signal generator and WAV fixtures"`
+- [x] **Step 4: Run the tests.** Expected: PASS. Then `npm run fixtures` and confirm both WAVs exist.
+- [x] **Step 5: Commit.** `git commit -m "Add synthetic signal generator and WAV fixtures"`
 
 ---
 
