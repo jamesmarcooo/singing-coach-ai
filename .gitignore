@@ -14,3 +14,6 @@ datasets/
 *.m4a
 *.ogg
 *.flac
+
+# Synthesised test audio
+tests/fixtures/generated/

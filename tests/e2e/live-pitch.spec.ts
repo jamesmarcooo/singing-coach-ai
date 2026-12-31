@@ -1,0 +1,213 @@
+import { fileURLToPath } from "node:url";
+import { expect, test, type Page } from "@playwright/test";
+import { en } from "../../src/ui/i18n/en";
+import { chromiumLaunchOptions } from "./support/launch";
+// Brings the typed `window.__scai` global into scope.
+import type {} from "../../src/debug";
+
+const TONE_WAV = fileURLToPath(new URL("../fixtures/generated/tone-224hz.wav", import.meta.url));
+
+test.use({
+  launchOptions: chromiumLaunchOptions([
+    "--use-fake-ui-for-media-stream",
+    "--use-fake-device-for-media-stream",
+    `--use-file-for-fake-audio-capture=${TONE_WAV}`,
+  ]),
+});
+
+const startButton = (page: Page) => page.getByRole("button", { name: en.start });
+const zone = (page: Page) => page.locator("[data-zone]");
+
+/** Fails for a red-looking colour: R > 180 with G < 100 and B < 100. */
+function isRed(cssColor: string): boolean {
+  const m = /rgba?\((\d+),\s*(\d+),\s*(\d+)/.exec(cssColor);
+  if (!m) throw new Error(`Unparsed colour: ${cssColor}`);
+  const [r, g, b] = [Number(m[1]), Number(m[2]), Number(m[3])];
+  return r > 180 && g < 100 && b < 100;
+}
+
+test("live line follows the voice", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.getByText(en.prompt)).toBeVisible();
+  await startButton(page).click();
+
+  // tone-224hz is MIDI 57.31: A3, +31 cents.
+  await expect(page.getByTestId("readout")).toContainText("A3", { timeout: 3000 });
+  await expect(zone(page)).toHaveAttribute("data-zone", "on", { timeout: 3000 });
+  await expect(zone(page)).toContainText(en.zone.on);
+
+  await page.getByRole("button", { name: en.raiseTarget }).click(); // A#3: −69 cents
+  await expect(page.getByTestId("target")).toContainText("A#3");
+  await expect(zone(page)).toHaveAttribute("data-zone", "close-low");
+  await expect(zone(page)).toContainText(en.zone["close-low"]);
+
+  await page.getByRole("button", { name: en.lowerTarget }).click();
+  await page.getByRole("button", { name: en.lowerTarget }).click(); // G#3: +131 cents
+  await expect(page.getByTestId("target")).toContainText("G#3");
+  await expect(zone(page)).toHaveAttribute("data-zone", "far");
+  await expect(zone(page)).toContainText(en.zone.far);
+
+  // Count only pixels in the pitch line's colour (#334155, opaque). The target lane and
+  // its centre line are translucent grey, so they don't count.
+  const line = await page.locator("canvas").evaluate((el) => {
+    const canvas = el as HTMLCanvasElement;
+    const { width, height } = canvas;
+    const data = canvas.getContext("2d")!.getImageData(0, 0, width, height).data;
+    const near = (v: number, want: number) => Math.abs(v - want) <= 12;
+    let count = 0;
+    let ySum = 0;
+    for (let i = 0; i < data.length; i += 4) {
+      if (
+        near(data[i]!, 51) &&
+        near(data[i + 1]!, 65) &&
+        near(data[i + 2]!, 85) &&
+        data[i + 3]! >= 220
+      ) {
+        count++;
+        ySum += Math.floor(i / 4 / width);
+      }
+    }
+    return { count, meanY: count ? ySum / count / height : null };
+  });
+  test.info().annotations.push({ type: "pitch-line", description: JSON.stringify(line) });
+  expect(line.count).toBeGreaterThan(0);
+  // Target is G#3 (56); the view is 49–63, so MIDI 57.31 sits at y = 1 − 8.31/14 ≈ 0.406.
+  expect(line.meanY).not.toBeNull();
+  expect(Math.abs(line.meanY! - (1 - (57.31 - 49) / 14))).toBeLessThanOrEqual(0.05);
+
+  await page.getByRole("button", { name: en.stop }).click();
+  await expect(startButton(page)).toBeEnabled();
+});
+
+test("target note is clamped to MIDI 40–76", async ({ page }) => {
+  await page.goto("/");
+  const lower = page.getByRole("button", { name: en.lowerTarget });
+  const raise = page.getByRole("button", { name: en.raiseTarget });
+  await expect(page.getByTestId("target")).toContainText("A3");
+  for (let i = 0; i < 17; i++) await lower.click(); // 57 → 40 (E2)
+  await expect(page.getByTestId("target")).toContainText("E2");
+  await expect(lower).toBeDisabled();
+  for (let i = 0; i < 36; i++) await raise.click(); // 40 → 76 (E5)
+  await expect(page.getByTestId("target")).toContainText("E5");
+  await expect(raise).toBeDisabled();
+  await expect(page.getByText(en.targetLabel)).toBeVisible();
+});
+
+test.describe("mic errors show guidance", () => {
+  for (const [name, message] of [
+    ["NotAllowedError", en.micDenied],
+    ["NotFoundError", en.micMissing],
+  ] as const) {
+    test(`${name} → guidance, Start enabled again`, async ({ page }) => {
+      await page.addInitScript((errorName) => {
+        navigator.mediaDevices.getUserMedia = () => Promise.reject(new DOMException("", errorName));
+      }, name);
+      await page.goto("/");
+      await startButton(page).click();
+      await expect(page.getByText(message)).toBeVisible();
+      await expect(startButton(page)).toBeEnabled();
+      await expect(zone(page)).toHaveCount(0);
+    });
+  }
+
+  test("a non-mic failure (worklet load) → micUnknown, Start enabled again", async ({ page }) => {
+    await page.addInitScript(() => {
+      AudioWorklet.prototype.addModule = () => Promise.reject(new Error("addModule failed"));
+    });
+    await page.goto("/");
+    await startButton(page).click();
+    await expect(page.getByText(en.micUnknown)).toBeVisible();
+    await expect(startButton(page)).toBeEnabled();
+  });
+});
+
+test("Stop during a pending permission prompt re-enables Start at once", async ({ page }) => {
+  await page.addInitScript(() => {
+    // A permission prompt the learner never answers.
+    navigator.mediaDevices.getUserMedia = () => new Promise<MediaStream>(() => {});
+  });
+  await page.goto("/");
+  await startButton(page).click();
+  await page.getByRole("button", { name: en.stop }).click();
+  await expect(startButton(page)).toBeEnabled({ timeout: 1000 });
+  await expect(page.getByRole("alert")).toHaveCount(0);
+});
+
+test("no red in feedback", async ({ page }) => {
+  await page.goto("/");
+  await startButton(page).click();
+  const lower = page.getByRole("button", { name: en.lowerTarget });
+  const raise = page.getByRole("button", { name: en.raiseTarget });
+
+  // With the 224 Hz tone: A3 → on, A#3 → close-low, G#3 → far. Close-high shares close-low's style.
+  const seen: Record<string, string> = {};
+  const steps: [string, (() => Promise<void>) | null][] = [
+    ["on", null],
+    ["close-low", () => raise.click()],
+    [
+      "far",
+      async () => {
+        await lower.click();
+        await lower.click();
+      },
+    ],
+  ];
+  for (const [expected, act] of steps) {
+    if (act) await act();
+    await expect(zone(page)).toHaveAttribute("data-zone", expected, { timeout: 3000 });
+    seen[expected] = await zone(page).evaluate((el) => getComputedStyle(el).color);
+  }
+
+  test.info().annotations.push({ type: "colours", description: JSON.stringify(seen) });
+  for (const [z, colour] of Object.entries(seen)) {
+    expect(isRed(colour), `${z} colour ${colour}`).toBe(false);
+  }
+  // Each zone looks different.
+  expect(new Set(Object.values(seen)).size).toBe(3);
+});
+
+// ADR-0002 F-2: losing the mic or the audio context mid-session stops the engine and shows the
+// existing micUnknown guidance, with Start enabled again.
+test.describe("mid-session loss", () => {
+  for (const how of ["track-ended", "context-suspended", "context-closed"] as const) {
+    test(`${how} → micUnknown, Start enabled again`, async ({ page }) => {
+      await page.goto("/?debug=1");
+      await startButton(page).click();
+      await expect(page.getByTestId("readout")).toContainText("A3", { timeout: 3000 });
+
+      await page.evaluate(async (kind) => {
+        const engine = window.__scai!.engine;
+        if (kind === "track-ended") {
+          const track = engine.stream!.getAudioTracks()[0]!;
+          // What the browser does when the device goes away: the track stops and fires ended.
+          track.stop();
+          track.dispatchEvent(new Event("ended"));
+        } else if (kind === "context-suspended") {
+          await engine.context!.suspend();
+        } else {
+          await engine.context!.close();
+        }
+      }, how);
+
+      await expect(page.getByText(en.micUnknown)).toBeVisible({ timeout: 2000 });
+      await expect(startButton(page)).toBeEnabled();
+      await expect(zone(page)).toHaveCount(0);
+      expect(await page.evaluate(() => window.__scai!.engine.running)).toBe(false);
+
+      // Start works again afterwards.
+      await startButton(page).click();
+      await expect(page.getByTestId("readout")).toContainText("A3", { timeout: 3000 });
+      await expect(page.getByRole("alert")).toHaveCount(0);
+    });
+  }
+
+  test("an engine stop from outside the screen returns the UI to idle", async ({ page }) => {
+    await page.goto("/?debug=1");
+    await startButton(page).click();
+    await expect(page.getByTestId("readout")).toContainText("A3", { timeout: 3000 });
+    await page.evaluate(() => window.__scai!.engine.stop());
+    await expect(startButton(page)).toBeEnabled();
+    await expect(page.getByText(en.prompt)).toBeVisible();
+    await expect(page.getByRole("alert")).toHaveCount(0);
+  });
+});
