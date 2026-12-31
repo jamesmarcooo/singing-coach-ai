@@ -88,6 +88,7 @@ describe("importBackup validation", () => {
 });
 
 describe("importBackup", () => {
+  // Only v1 exists, so nothing is upgraded yet: the real v1→v2 upgrade test lands with migration v2.
   it("accepts own export and upgrades older backups", async () => {
     const bytes = await repo.exportBackup();
     await repo.profile.upsert({ speakingMidi: 60 });

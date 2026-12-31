@@ -1,4 +1,4 @@
-import { useEffect, useState, type ChangeEvent } from "react";
+import { useEffect, useRef, useState, type ChangeEvent } from "react";
 import { BackupError } from "../../db/backup-error";
 import type { Settings as StoredSettings } from "../../db/repo";
 import { en } from "../i18n/en";
@@ -40,12 +40,16 @@ export function Settings() {
   const [stored, setStored] = useState<{ timbre: Timbre; lastBackupAt?: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** What the database holds, to go back to when a choice can't be saved. */
+  const savedTimbre = useRef<Timbre>("soft");
 
   useEffect(() => {
     let active = true;
     Promise.all([repo.settings.get("timbre"), repo.settings.get("lastBackupAt")]).then(
       ([timbre = "soft", lastBackupAt]) => {
-        if (active) setStored({ timbre, lastBackupAt });
+        if (!active) return;
+        savedTimbre.current = timbre;
+        setStored({ timbre, lastBackupAt });
       },
       () => {
         if (active) setError(en.settingsFailed);
@@ -91,8 +95,19 @@ export function Settings() {
   }
 
   function chooseTimbre(timbre: Timbre) {
-    setStored((s) => s && { ...s, timbre });
-    void run(() => repo.settings.set("timbre", timbre));
+    const show = (value: Timbre) => setStored((s) => s && { ...s, timbre: value });
+    // Shown at once, so the click is answered before the write finishes.
+    show(timbre);
+    void run(async () => {
+      try {
+        await repo.settings.set("timbre", timbre);
+        savedTimbre.current = timbre;
+        show(timbre);
+      } catch (err) {
+        show(savedTimbre.current);
+        throw err;
+      }
+    });
   }
 
   return (

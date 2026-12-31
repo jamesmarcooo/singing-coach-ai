@@ -106,3 +106,17 @@ test("the reference tone choice is remembered", async ({ page }) => {
   await page.reload();
   await expect(page.getByRole("radio", { name: en.timbrePure })).toBeChecked();
 });
+
+test("a tone choice that can't be saved is not left showing", async ({ page }) => {
+  await openSettings(page);
+  await expect(page.getByRole("radio", { name: en.timbreSoft })).toBeChecked();
+  // The screen shares this Repo object.
+  await page.evaluate(() => {
+    window.__scai!.repo!.settings.set = () => Promise.reject(new Error("storage failed"));
+  });
+  // click, not check: the choice may be reverted before check() could confirm it.
+  await page.getByRole("radio", { name: en.timbrePure }).click();
+
+  await expect(page.getByRole("alert")).toHaveText(en.settingsFailed);
+  await expect(page.getByRole("radio", { name: en.timbreSoft })).toBeChecked();
+});
