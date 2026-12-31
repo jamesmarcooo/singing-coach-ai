@@ -68,7 +68,7 @@ Typical loop for each plan task:
 ```bash
 npm install
 npm run dev          # Vite dev server (mic needs localhost or HTTPS)
-npm test             # Vitest unit, property, accuracy and heap tests
+npm test             # Vitest unit, accuracy and heap tests
 npm run test:e2e     # Playwright (Chromium, fake mic input)
 npm run lint
 npm run typecheck
