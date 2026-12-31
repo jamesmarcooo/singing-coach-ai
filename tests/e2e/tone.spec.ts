@@ -34,22 +34,15 @@ test.describe("with the 224 Hz tone as mic", () => {
       const voicedBefore = frames.some((f) => f.voiced);
 
       const ctx = engine.context!;
-      const now = ctx.currentTime;
-      // Same schedule as toneSchedule(now, 600): play() computes it from currentTime at the call.
-      const played = tone.play(45, 600);
-      const startAt = now + 0.05;
-      const muteUntil = startAt + 0.6 + 0.08;
-      await played;
+      // play() resolves with the schedule it used, on the engine's clock.
+      const played = await tone.play(45, 600);
+      const { startAt, endAt, muteUntil, muted } = played;
       const resolvedAt = ctx.currentTime;
       await sleep(600);
       off();
       await engine.stop();
 
-      // Allow for currentTime having advanced by one render quantum between `now` and play().
-      const slack = 0.01;
-      const inside = frames.filter(
-        (f) => f.emittedAt >= startAt + slack && f.emittedAt <= muteUntil,
-      );
+      const inside = frames.filter((f) => f.emittedAt >= startAt && f.emittedAt <= muteUntil);
       const after = frames.filter((f) => f.emittedAt > muteUntil);
       const firstVoicedAfter = after.find((f) => f.voiced);
       return {
@@ -57,12 +50,18 @@ test.describe("with the 224 Hz tone as mic", () => {
         inside: inside.length,
         insideVoiced: inside.filter((f) => f.voiced || f.midi !== null).length,
         resumeMs: firstVoicedAfter ? (firstVoicedAfter.emittedAt - muteUntil) * 1000 : null,
-        resolvedLateMs: (resolvedAt - (startAt + 0.6)) * 1000,
+        resolvedLateMs: (resolvedAt - endAt) * 1000,
+        muted,
+        toneMs: (endAt - startAt) * 1000,
+        tailMs: (muteUntil - endAt) * 1000,
       };
     });
     test.info().annotations.push({ type: "mute", description: JSON.stringify(r) });
 
     expect(r.voicedBefore).toBe(true);
+    expect(r.muted).toBe(true);
+    expect(r.toneMs).toBeCloseTo(600, 6);
+    expect(r.tailMs).toBeCloseTo(80, 6);
     expect(r.inside).toBeGreaterThan(100);
     expect(r.insideVoiced).toBe(0);
     expect(r.resumeMs).not.toBeNull();
@@ -160,22 +159,56 @@ test.describe("with the 224 Hz tone as mic", () => {
       const started = engine.start();
       const played = tone.play(45, 600);
       await started;
-      await played;
-      const endAt = engine.context!.currentTime; // play() resolves at endAt (a few ms after)
+      const { startAt, muteUntil, muted } = await played;
       await new Promise((res) => setTimeout(res, 500));
       off();
       await engine.stop();
-      const inside = frames.filter((f) => f.emittedAt >= endAt - 0.5 && f.emittedAt <= endAt);
+      const inside = frames.filter((f) => f.emittedAt >= startAt && f.emittedAt <= muteUntil);
       return {
+        muted,
         inside: inside.length,
         insideVoiced: inside.filter((f) => f.voiced).length,
-        voicedAfter: frames.filter((f) => f.emittedAt > endAt + 0.1 && f.voiced).length,
+        voicedAfter: frames.filter((f) => f.emittedAt > muteUntil && f.voiced).length,
       };
     });
     test.info().annotations.push({ type: "starting", description: JSON.stringify(r) });
+    expect(r.muted).toBe(true);
     expect(r.inside).toBeGreaterThan(100);
     expect(r.insideVoiced).toBe(0);
     expect(r.voicedAfter).toBeGreaterThan(20);
+  });
+
+  test("playPair returns both schedules on the engine's clock, each muted", async ({ page }) => {
+    await page.goto("/?debug=1");
+    const r = await page.evaluate(async () => {
+      const { engine, tone } = window.__scai!;
+      await engine.start();
+      const frames: { emittedAt: number; voiced: boolean }[] = [];
+      const off = engine.onFrame((f) => frames.push({ emittedAt: f.emittedAt, voiced: f.voiced }));
+      const { first, second } = await tone.playPair(45, 47, { toneMs: 300, gapMs: 200 });
+      const resolvedAt = engine.context!.currentTime;
+      off();
+      await engine.stop();
+      const voicedIn = (a: number, b: number) =>
+        frames.filter((f) => f.emittedAt >= a && f.emittedAt <= b && f.voiced).length;
+      return {
+        first,
+        second,
+        firstVoiced: voicedIn(first.startAt, first.muteUntil),
+        secondVoiced: voicedIn(second.startAt, second.muteUntil),
+        resolvedLateMs: (resolvedAt - second.endAt) * 1000,
+      };
+    });
+    test.info().annotations.push({ type: "pair", description: JSON.stringify(r) });
+    expect(r.first.muted).toBe(true);
+    expect(r.second.muted).toBe(true);
+    expect((r.first.endAt - r.first.startAt) * 1000).toBeCloseTo(300, 6);
+    expect((r.second.startAt - r.first.endAt) * 1000).toBeCloseTo(200, 6);
+    expect((r.second.endAt - r.second.startAt) * 1000).toBeCloseTo(300, 6);
+    expect(r.firstVoiced).toBe(0);
+    expect(r.secondVoiced).toBe(0);
+    expect(r.resolvedLateMs).toBeGreaterThanOrEqual(-15);
+    expect(r.resolvedLateMs).toBeLessThan(150);
   });
 
   test("measureNoiseFloor rejects while the engine is stopped", async ({ page }) => {

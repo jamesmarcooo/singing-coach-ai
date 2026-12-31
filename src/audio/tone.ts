@@ -12,18 +12,32 @@ export type Timbre = "soft" | "pure";
 /** Context seconds. muteUntil = endAt + 0.08. */
 export type ToneSchedule = { startAt: number; endAt: number; muteUntil: number };
 
+/**
+ * A tone as played: its schedule plus whether the mic was muted for it. `muted: true` means it
+ * played on the engine's running AudioContext and its mute window was registered there, so its
+ * times are on the same clock as EngineFrame.t / emittedAt (e.g. scoreMatch's windowStart =
+ * endAt). `muted: false` means it played on a private context whose clock is unrelated to any
+ * engine frames.
+ */
+export type PlayedTone = ToneSchedule & { muted: boolean };
+/** The two tones of playPair, in order. Both share one context, so `muted` is the same for both. */
+export type PlayedPair = { first: PlayedTone; second: PlayedTone };
+
 export interface ToneGenerator {
-  /** Resolves at the tone's endAt (context clock). Rejects (RangeError) unless ms is finite > 0. */
-  play(midi: number, ms: number, timbre?: Timbre): Promise<void>;
   /**
-   * Two tones with a gap between them; resolves at the second tone's endAt. Rejects (RangeError)
-   * unless toneMs is finite > 0 and gapMs is finite ≥ 0.
+   * Resolves at the tone's endAt (context clock) with the schedule it played. Rejects
+   * (RangeError) unless ms is finite > 0.
+   */
+  play(midi: number, ms: number, timbre?: Timbre): Promise<PlayedTone>;
+  /**
+   * Two tones with a gap between them; resolves at the second tone's endAt with both schedules.
+   * Rejects (RangeError) unless toneMs is finite > 0 and gapMs is finite ≥ 0.
    */
   playPair(
     a: number,
     b: number,
     opts?: { toneMs?: number; gapMs?: number; timbre?: Timbre },
-  ): Promise<void>;
+  ): Promise<PlayedPair>;
 }
 
 const DEFAULT_LEAD_SEC = 0.05;
@@ -139,9 +153,7 @@ export function createToneGenerator(engine: AudioEngine): ToneGenerator {
    * the engine is about to analyse the mic. Otherwise uses the private context, created
    * synchronously (inside the caller's user gesture when there is no wait) and closed when idle.
    */
-  function withContext(
-    schedule: (ctx: AudioContext, mute: boolean) => Promise<void>,
-  ): Promise<void> {
+  function withContext<T>(schedule: (ctx: AudioContext, mute: boolean) => Promise<T>): Promise<T> {
     const engineCtx = engine.running ? engine.context : null;
     if (engineCtx) return schedule(engineCtx, true);
     const inFlight = engine.pending();
@@ -171,10 +183,11 @@ export function createToneGenerator(engine: AudioEngine): ToneGenerator {
     play(midi, ms, timbre = "soft") {
       if (!Number.isFinite(midi)) return invalid("midi", midi);
       if (!(Number.isFinite(ms) && ms > 0)) return invalid("tone length (ms)", ms);
-      return withContext((ctx, mute) => {
+      return withContext(async (ctx, muted) => {
         const s = toneSchedule(ctx.currentTime, ms);
-        if (mute) engine.muteBetween(s.startAt, s.muteUntil);
-        return scheduleTone(ctx, midi, timbre, s.startAt, s.endAt);
+        if (muted) engine.muteBetween(s.startAt, s.muteUntil);
+        await scheduleTone(ctx, midi, timbre, s.startAt, s.endAt);
+        return { ...s, muted };
       });
     },
 
@@ -184,10 +197,10 @@ export function createToneGenerator(engine: AudioEngine): ToneGenerator {
       if (!Number.isFinite(b)) return invalid("midi", b);
       if (!(Number.isFinite(toneMs) && toneMs > 0)) return invalid("tone length (ms)", toneMs);
       if (!(Number.isFinite(gapMs) && gapMs >= 0)) return invalid("gap (ms)", gapMs);
-      return withContext(async (ctx, mute) => {
+      return withContext(async (ctx, muted) => {
         const first = toneSchedule(ctx.currentTime, toneMs);
         const second = toneSchedule(first.endAt, toneMs, gapMs / 1000);
-        if (mute) {
+        if (muted) {
           engine.muteBetween(first.startAt, first.muteUntil);
           engine.muteBetween(second.startAt, second.muteUntil);
         }
@@ -195,6 +208,7 @@ export function createToneGenerator(engine: AudioEngine): ToneGenerator {
           scheduleTone(ctx, a, timbre, first.startAt, first.endAt),
           scheduleTone(ctx, b, timbre, second.startAt, second.endAt),
         ]);
+        return { first: { ...first, muted }, second: { ...second, muted } };
       });
     },
   };

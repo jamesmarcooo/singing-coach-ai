@@ -37,8 +37,7 @@ test("mute resets the pitch history: no stale pre-tone note after the window", a
     const played = tone.play(45, 600, "pure");
     // The "learner" moves 7 semitones up mid-tone (330 Hz ≈ MIDI 64): a non-octave jump > 3.
     osc!.frequency.setValueAtTime(330, now + 0.35);
-    const muteUntil = now + 0.05 + 0.6 + 0.08;
-    await played;
+    const { muteUntil } = await played;
     await sleep(400);
     off();
     osc!.stop();

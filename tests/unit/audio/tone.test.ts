@@ -119,7 +119,10 @@ describe("createToneGenerator", () => {
     let done = false;
     const p = createToneGenerator(engine)
       .play(57, 600, "pure")
-      .then(() => (done = true));
+      .then((r) => {
+        done = true;
+        return r;
+      });
 
     expect(muteBetween).toHaveBeenCalledTimes(1);
     const [from, to] = muteBetween.mock.calls[0]! as [number, number];
@@ -145,9 +148,14 @@ describe("createToneGenerator", () => {
     await Promise.resolve();
     expect(done).toBe(false);
     f.finish();
-    await p;
+    const played = await p;
     expect(done).toBe(true);
     expect(osc.disconnect).toHaveBeenCalled();
+    // The schedule it played, on the engine's clock (the mute was registered there).
+    expect(played.muted).toBe(true);
+    expect(played.startAt).toBeCloseTo(10.05, 9);
+    expect(played.endAt).toBeCloseTo(10.65, 9);
+    expect(played.muteUntil).toBeCloseTo(10.73, 9);
   });
 
   it("soft timbre mixes triangle 70 / sawtooth 30 through a 2.5 kHz low-pass", async () => {
@@ -186,7 +194,15 @@ describe("createToneGenerator", () => {
     await Promise.resolve();
     expect(done).toBe(false);
     f.oscillators[1]!.onended?.();
-    await p;
+    const { first, second } = await p;
+    expect(first.muted).toBe(true);
+    expect(first.startAt).toBeCloseTo(10.05, 9);
+    expect(first.endAt).toBeCloseTo(10.65, 9);
+    expect(first.muteUntil).toBeCloseTo(10.73, 9);
+    expect(second.muted).toBe(true);
+    expect(second.startAt).toBeCloseTo(11.05, 9);
+    expect(second.endAt).toBeCloseTo(11.65, 9);
+    expect(second.muteUntil).toBeCloseTo(11.73, 9);
   });
 
   it("uses a private context, with no mute, and closes it once the last tone ends", async () => {
@@ -208,7 +224,10 @@ describe("createToneGenerator", () => {
       await vi.waitFor(() => expect(f.oscillators).toHaveLength(2));
       expect(muteBetween).not.toHaveBeenCalled();
       f.oscillators[0]!.onended?.();
-      await p;
+      const played = await p;
+      // Not muted: endAt is on the private context's clock, not the engine's.
+      expect(played.muted).toBe(false);
+      expect(played.endAt).toBeCloseTo(3.25, 9);
       expect(f.ctx.close).not.toHaveBeenCalled(); // a tone is still playing
       f.oscillators[1]!.onended?.();
       await p2;
@@ -256,7 +275,33 @@ describe("createToneGenerator", () => {
       expect(muteBetween).toHaveBeenCalledTimes(1);
       expect(muteBetween.mock.calls[0]![0]).toBeCloseTo(5.05, 9);
       f.finish();
-      await p;
+      const played = await p;
+      expect(played.muted).toBe(true);
+      expect(played.startAt).toBeCloseTo(5.05, 9);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("reports a pair on a private context as not muted", async () => {
+    const f = fakeContext(2);
+    vi.stubGlobal(
+      "AudioContext",
+      vi.fn(function () {
+        return f.ctx;
+      }),
+    );
+    try {
+      const { engine } = fakeEngine(null, false);
+      const p = createToneGenerator(engine).playPair(57, 58, { toneMs: 100, gapMs: 0 });
+      await vi.waitFor(() => expect(f.oscillators).toHaveLength(4));
+      f.finish();
+      const { first, second } = await p;
+      expect(first.muted).toBe(false);
+      expect(second.muted).toBe(false);
+      expect(first.endAt).toBeCloseTo(2.15, 9);
+      expect(second.startAt).toBeCloseTo(2.15, 9);
+      expect(second.endAt).toBeCloseTo(2.25, 9);
     } finally {
       vi.unstubAllGlobals();
     }

@@ -312,9 +312,15 @@
   export type Timbre = "soft" | "pure";
   export type ToneSchedule = { startAt: number; endAt: number; muteUntil: number };  // ctx seconds; muteUntil = endAt + 0.08
   export function toneSchedule(now: number, ms: number, leadSec?: number /*0.05*/): ToneSchedule;
+  // Amended after the final review (I2): play/playPair resolve with what they scheduled, so Task 9
+  // can use endAt as scoreMatch's windowStart. muted = played on the engine's running context with
+  // the mic mute registered there, i.e. the times are on the same clock as EngineFrame.t/emittedAt;
+  // false = a private context with an unrelated clock.
+  export type PlayedTone = ToneSchedule & { muted: boolean };
+  export type PlayedPair = { first: PlayedTone; second: PlayedTone }; // same context, same muted
   export interface ToneGenerator {
-    play(midi: number, ms: number, timbre?: Timbre): Promise<void>;  // resolves at endAt
-    playPair(a: number, b: number, opts?: { toneMs?: number /*600*/; gapMs?: number /*400*/; timbre?: Timbre }): Promise<void>;
+    play(midi: number, ms: number, timbre?: Timbre): Promise<PlayedTone>;  // resolves at endAt
+    playPair(a: number, b: number, opts?: { toneMs?: number /*600*/; gapMs?: number /*400*/; timbre?: Timbre }): Promise<PlayedPair>; // resolves at second.endAt
   }
   export function createToneGenerator(engine: AudioEngine): ToneGenerator; // uses engine.context while running, else a private AudioContext
   ```
