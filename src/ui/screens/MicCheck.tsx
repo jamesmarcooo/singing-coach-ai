@@ -209,6 +209,8 @@ export function MicCheck({
       return;
     }
     if (me !== run.current) return;
+    // The engine caps the floor it applies (NOISE_FLOOR_CAP_DB); the raw value drives the noisy
+    // warning and is what gets saved.
     engine.setNoiseFloor(db);
     setFloorDb(db);
     go("done");

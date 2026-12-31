@@ -303,7 +303,7 @@
   ```ts
   // engine.ts additions
   interface AudioEngine {
-    setNoiseFloor(db: number): void;
+    setNoiseFloor(db: number): void; // applies min(db, NOISE_FLOOR_CAP_DB = -60), so the gate is ≤ −48 dBFS (amended after the final review, I1; ADR-0002 D13)
     measureNoiseFloor(ms?: number /*2000*/): Promise<number>; // median rms (dBFS) of frames over ms; does not change the floor
     muteBetween(fromCtxTime: number, toCtxTime: number): void; // frames with emittedAt in [from, to] are emitted unvoiced (midi null); PitchEngine.reset() at the first muted frame
     pending(): Promise<void> | null; // added in Task 5: the start in flight, so a tone can wait for it and register its mute

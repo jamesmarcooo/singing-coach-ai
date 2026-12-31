@@ -79,6 +79,27 @@ test("noisy room warns but continues", async ({ baseURL }) => {
     const floor = await page.evaluate(() => window.__scai!.settings.get("noiseFloorDb"));
     expect(floor!).toBeGreaterThan(-45);
 
+    // The raw floor is saved, but the engine applies at most −60 dBFS (gate ≤ −48 dBFS): the same
+    // normal-level tone (≈ −20 dBFS) must still be voiced after the noisy check (H9).
+    const voiced = await page.evaluate(
+      () =>
+        new Promise<{ voiced: number; total: number }>((resolve) => {
+          const engine = window.__scai!.engine;
+          let voiced = 0;
+          let total = 0;
+          const off = engine.onFrame((f) => {
+            total++;
+            if (f.voiced) voiced++;
+          });
+          setTimeout(() => {
+            off();
+            resolve({ voiced, total });
+          }, 500);
+        }),
+    );
+    expect(voiced.total).toBeGreaterThan(50);
+    expect(voiced.voiced / voiced.total, JSON.stringify(voiced)).toBeGreaterThan(0.9);
+
     // The meter moves with the tone (rms ≈ −20 dBFS → ~78 %); no red anywhere on it.
     const meter = page.getByRole("meter", { name: en.micLevelLabel });
     await expect

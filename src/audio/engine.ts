@@ -29,7 +29,10 @@ export interface AudioEngine {
    * engine has already stopped itself when that last one arrives. Returns an unsubscribe.
    */
   onState(cb: (s: EngineState) => void): () => void;
-  /** Sets the voicing gate's noise floor (dBFS); kept across stop/start. */
+  /**
+   * Sets the voicing gate's noise floor (dBFS); kept across stop/start. The floor applied is
+   * capped at NOISE_FLOOR_CAP_DB (see appliedNoiseFloor), so a noisy room can't deafen the gate.
+   */
   setNoiseFloor(db: number): void;
   /**
    * Median raw rms (dBFS) of every frame, voiced or not, emitted over the next `ms` of context
@@ -107,6 +110,20 @@ const noop = () => {};
 /** Floor reported for digital silence; matches the analyser's own minimum (pitch-core MIN_DB). */
 const SILENCE_DB = -120;
 const DEFAULT_NOISE_WINDOW_MS = 2000;
+
+/**
+ * Highest noise floor the engine applies (dBFS), so the voicing gate (floor + 12 dB) is never above
+ * −48 dBFS. Without it a noisy room (floor ≈ −20) would put the gate near −8 dBFS and normal
+ * singing would read as unvoiced, breaking H9. Callers still keep the raw measured value (saved
+ * setting, the mic check's noisy-room warning). Provisional: to be checked against the owner's
+ * real-room recording (ADR-0002 D13).
+ */
+export const NOISE_FLOOR_CAP_DB = -60;
+
+/** The floor the engine actually applies for a measured one: min(measured, NOISE_FLOOR_CAP_DB). */
+export function appliedNoiseFloor(db: number): number {
+  return Math.min(db, NOISE_FLOOR_CAP_DB);
+}
 
 /** One measureNoiseFloor() in progress. */
 type Measurement = {
@@ -351,7 +368,7 @@ export function createAudioEngine(): AudioEngine {
     },
 
     setNoiseFloor(db) {
-      pitch.setNoiseFloor(db);
+      pitch.setNoiseFloor(appliedNoiseFloor(db));
     },
 
     measureNoiseFloor(ms = DEFAULT_NOISE_WINDOW_MS) {
