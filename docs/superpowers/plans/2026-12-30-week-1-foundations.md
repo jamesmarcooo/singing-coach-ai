@@ -341,17 +341,17 @@
   - Score from 50 ms after each onset (skip the onset). Truth MIDI follows the vibrato curve.
   - Run the matrix at 48 kHz, plus `saw` clean and 10 dB at 44.1 kHz.
 
-- [ ] **Step 1: Write the failing metric tests.** Hand-built `Est[]`:
+- [x] **Step 1: Write the failing metric tests.** Hand-built `Est[]`:
   - a perfect estimate → RPA 1;
   - all off by +1200 cents → RPA 0 and octave rate 1;
   - +40 cents → counted correct; +60 cents → not correct;
   - noise segments estimated voiced in 1 of 10 frames → FA 0.1.
-- [ ] **Step 2: Run the tests.** Expected: FAIL. **Step 3: Implement the metrics.** **Step 4: Run the tests.** Expected: PASS.
-- [ ] **Step 5: Write `tests/accuracy/synthetic.test.ts`.**
+- [x] **Step 2: Run the tests.** Expected: FAIL. **Step 3: Implement the metrics.** **Step 4: Run the tests.** Expected: PASS.
+- [x] **Step 5: Write `tests/accuracy/synthetic.test.ts`.**
   - It asserts the Global Constraints accuracy gates per condition group (clean; 10 dB), using clean thresholds for 30 and 20 dB.
   - It prints a summary table (`console.table`) of RPA, octave error rate and FA per timbre × SNR × sample rate. That table is the evidence for ADR-0002.
-- [ ] **Step 6: Run it.** `npx vitest run tests/accuracy` (give the test a 120 s timeout; the matrix is about 2,000 s of audio). Expected: PASS. If a gate fails, **do not loosen it**: report the table to the orchestrator, who consults `architect`, who decides whether to tune or try the YIN fallback.
-- [ ] **Step 7: Commit.** `git commit -m "Add synthetic pitch-accuracy harness with spec gates"`
+- [x] **Step 6: Run it.** `npx vitest run tests/accuracy` (give the test a 120 s timeout; the matrix is about 2,000 s of audio). Expected: PASS. If a gate fails, **do not loosen it**: report the table to the orchestrator, who consults `architect`, who decides whether to tune or try the YIN fallback.
+- [x] **Step 7: Commit.** `git commit -m "Add synthetic pitch-accuracy harness with spec gates"`
 
 ---
 
