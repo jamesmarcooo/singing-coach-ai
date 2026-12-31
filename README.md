@@ -8,11 +8,11 @@ vocal range test, live pitch training, ear training, song practice and karaoke s
 - Ships no songs, lyrics or charts. You bring your own.
 - MIT licensed.
 
-Status: **design phase**. See the spec in `docs/superpowers/specs/`.
+Status: **week 1**: the live pitch line (mic to note name and pitch line). See `docs/adr/0002-live-pitch-engine.md`.
 
 ## Run locally
 
-Needs Node 22 (>=22.12).
+Needs Node 22 (>=22.18).
 
 ```bash
 npm install
