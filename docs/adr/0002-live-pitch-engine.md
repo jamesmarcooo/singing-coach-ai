@@ -1,7 +1,7 @@
 # ADR-0002: Live pitch engine (as built in Week 1)
 
 - **Status:** Accepted
-- **Date:** 2026-12-31 (amended 2026-12-31: D9, F-2, review fixes)
+- **Date:** 2026-12-31 (amended 2026-12-31: D9, F-2, review fixes, D10, D11)
 - **Spec:** §6.1 (live engine parameters), §10.2 (latency budget), §10.5 (no allocation in the hot path), §11.1 (latency gate), §11.2 (accuracy validation)
 
 ## Context
@@ -25,7 +25,7 @@ This ADR records the engine as built, every deviation from the spec, and the evi
 | Low-mode window | **1536** (spec: 2048; see D5). The ring stays 2048. | `src/audio/pitch-core.ts` |
 | Low-mode hysteresis | Enter after 3 consecutive qualifying frames below 110 Hz, once a full low window is buffered. Exit on the first qualifying frame above 130 Hz (D2, T9-2). | `src/audio/pitch-core.ts` |
 | Voicing gates | `clarity ≥ 0.90`, `rms ≥ noiseFloor + 12 dB`, 60 ≤ hz ≤ 1100 (unchanged from spec) | `src/domain/pitch/engine.ts` |
-| Jump guard (amended 2026-12-31, D10) | Replaces the octave-only guard. A frame more than **3** semitones from the last accepted note is held until it has lasted **3** consistent frames (**8** for a 12 ± 1 semitone jump). After silence, a first frame within **5** semitones of the last sung note is shown at once; otherwise **2** consistent frames are needed. Silences longer than 8 frames reset the reference | `src/domain/pitch/engine.ts` |
+| Jump guard (amended 2026-12-31, D10, D11) | Replaces the octave-only guard. A frame more than **3** semitones from the last accepted note is held until it has lasted **3** consistent frames (**8** for a 12 ± 1 semitone jump). After silence, a first frame within **5** semitones of the last sung note is shown at once; otherwise **2** consistent frames are needed, and the earlier of the two may be a **rising-edge** frame (clarity ≥ **0.80**, every other gate passed; D11). Silences longer than 8 frames reset the reference | `src/domain/pitch/engine.ts` |
 | Smoothing | Median of the last 3 guard outputs on fractional MIDI (mean when only 2 are voiced), plus **onset pass-through**: a voiced frame after two unvoiced ones is shown as-is (D7) | `src/domain/pitch/engine.ts` |
 
 ### D1: Our own allocation-free MPM over pitchy's `Autocorrelator` (T4-1, T4-3, T9-3)
@@ -190,7 +190,7 @@ The synthetic tests had no such glitches.
 - Grow the view to keep the voice in sight (target ±7 at minimum, plus a 2-semitone margin around every voiced frame in the 10 s window).
 - Regression tests: `tests/unit/pitch/engine-glitch.test.ts`, `tests/unit/ui/view-range.test.ts`.
 
-**Latency.** Confirming every onset on its second frame added one hop and pushed pipeline p95 to 30.9 ms, over the 30 ms gate. The gate was not raised. Instead, a first frame within 5 semitones of the last sung note is trusted at once. Phrases usually restart nearby, so normal singing gets no added delay. Measured afterwards: p50 22.2 ms, p95 25.1–28.0 ms over 5 runs (all pass).
+**Latency.** Confirming every onset on its second frame added one hop and pushed pipeline p95 to 30.9 ms, over the 30 ms gate. The gate was not raised. Instead, a first frame within 5 semitones of the last sung note is trusted at once. Phrases usually restart nearby, so normal singing gets no added delay. Measured afterwards: p50 22.2 ms, p95 25.1–28.0 ms over 5 runs (all pass). Later runs showed the gate had become flaky; see D11.
 
 **Accuracy** (pooled; before → after):
 
@@ -201,9 +201,52 @@ The synthetic tests had no such glitches.
 
 The hardest single cell, vowel-a vib±60 in 10 dB white noise, was already weak before the change at 0.54; it stays a known limit.
 
+### D11: Rising-edge onset confirmation (amendment, 2026-12-31)
+
+**Finding.** After D10 the latency probe gave pipeline p95 25.1, 28.0 or 30.9 ms from run to run. Instrumented runs (14 runs × 20 trials, raw worklet frames and engine frames logged per onset) showed:
+
+- **No wrong readings.** In 500 logged onsets (these runs plus the trials of the options below), no raw frame that passed the clarity gate was off the 220 Hz tone. Off-pitch onset frames (44 Hz, 230–234 Hz) all had clarity ≤ 0.53.
+- **The first trial paid the guard.** Trial 1 has no last sung note, so D10's 2-frame confirmation applied: it was shown one hop (2.9 ms) after its first gated frame. Trials 2–20 restart within 5 semitones and were shown at once.
+- **The first trial also has the most delivery delay.** It starts 277 ms after the engine, while the main thread is still starting up. Messages arrive 3–9 ms late.
+- Together, trial 1 was the slowest trial in all 14 runs (28.0 ms in 9, 30.9 ms in 5). The other 266 trials reached 28.0 ms 4 times and 30.9 ms never.
+- The gate uses nearest-rank p95 of 20 trials, which is the second-slowest. So one other trial at 30.9 ms failed the run. Before D10 it took two.
+- The frame just before the first gated frame was the tone at clarity 0.83–0.90, rms within 1 dB (160 onsets). The window is still filling, so clarity is just short of 0.90.
+
+**Decision.** This applies only while the guard has no accepted note (at the start, after `reset()`, or after a silence longer than 8 frames). The 5-semitone rule is tried first. If it does not apply, a fully gated frame is believed at once when the **immediately preceding frame**:
+
+- passed every gate, with the clarity threshold lowered to **0.80** (rms and 60–1100 Hz unchanged), and
+- is within **1 semitone** of it.
+
+Otherwise D10's 2-frame rule applies unchanged.
+
+- The rising-edge frame is evidence only. It is never shown.
+- The in-note jump confirmation does not use it.
+- `reset()` clears it.
+- 0.80 is a constant (`RISING_EDGE_CLARITY`), not an `EngineOptions` field.
+
+**Why this doesn't bring back spikes.** Only a frame that passed every gate is ever shown. Two consecutive agreeing frames are still needed; only the earlier one's clarity threshold drops from 0.90 to 0.80. The D10 glitch tests pass unchanged.
+
+**Alternatives** (headless Chromium, 44.1 kHz; p95 in ms):
+
+| Option | Result |
+| --- | --- |
+| D10 alone | 25.1 ×10, 28.0 ×4 (14 runs) |
+| Count only frames within ±50¢ of the tone | No change: all 500 first voiced frames were already within ±50¢. |
+| Uncounted warm-up trial | Rejected: hides the first-note cost a real session pays. |
+| Hop 96 | 25.1 ×5. Rejected: changes every frame-count constant's duration, needs accuracy re-proven, about 33% more CPU. |
+| Trust a high-clarity first frame | Rejected: the glitch tests use clarity 0.95 for glitch frames, and real-voice glitch clarity is unknown. |
+| **Rising-edge confirmation** | **25.1 ×6 as a prototype; 25.1 ×5 as built (see Evidence).** |
+
+**Accuracy** (pooled): the same before and after D11, to 4 decimals. Clean RPA 0.9938, FA 0.0027; 10 dB RPA 0.9028, FA 0; no octave errors.
+
+**Tests:** the "rising-edge onset confirmation" cases in `tests/unit/pitch/engine-glitch.test.ts`.
+
+**What remains.** Trial 1 still carries the start-up delivery delay. It is real for a note sung right after Start, so the probe keeps counting it. The measurement definition, the 30 ms gate and the 20 trials are unchanged.
+
 ## Consequences
 
 - **Latency:** low-mode window delay falls from 21.3 to 16 ms (D5). Onset detection is about 9 ms faster (D7).
+- **First note with no recent reference:** shown on its first gated frame when its rising edge agrees (D11); otherwise one hop later (D10).
 - **Spec corrections for its next revision:**
   - §10.2 should budget the analysis stage as onset detection (window fill plus next-frame wait), not half a window, with a 2.7 ms smoothing row;
   - §6.1 and §10.1 should give hop 128 and a 1536 low window;
@@ -222,6 +265,7 @@ The hardest single cell, vowel-a vib±60 in 10 dB white noise, was already weak 
   - In white noise at 10 dB the NSDF peak tops out at about S/(S+N) ≈ 0.91, so vibrato pushes frames under the 0.90 clarity gate.
   - Cells under 0.80: vib±30 white 0.792, vib±60 white 0.541. The pooled gate passes.
   - Revisit with the vocadito and owner-recording runs (§11.2).
+- **Real-voice onsets after D11:** a wrong-pitch reading preceded by a 0.80–0.90 frame at the same wrong pitch now shows one hop earlier than under D10. Only synthetic tests and an oscillator probe cover this. Re-check in the owner's next real-voice session.
 - **Periodic room noise** (mains hum, fan tones): untested for phantom notes. Covered by real recordings in M1.
 - **Bluetooth headsets:** high input latency, and using the headset mic usually switches it to the narrow-band HFP profile (8 or 16 kHz). Out of the latency target; the UI should recommend a wired or built-in mic.
 - **Safari and Firefox:** unverified. Their spec target is p95 ≤ 80 ms.
@@ -230,7 +274,7 @@ The hardest single cell, vowel-a vib±60 in 10 dB white noise, was already weak 
 
 ## Evidence
 
-All runs were on the final Week-1 code.
+All runs were on the final Week-1 code, except where a heading says otherwise.
 
 ### Accuracy (`npx vitest run tests/accuracy --silent=false`; 63/63 tests pass; matrix 66 s)
 
@@ -313,6 +357,21 @@ This is headless Chromium at its measured rate of 44.1 kHz (`baseLatency` 10 ms)
 | 3 | 22.2 | 25.1 | 25.1 | 5.3 | 14.8 |
 
 Gate: pipeline p95 ≤ 30 ms. The earlier repeated runs (10/10 alone, 7/7 full-suite) ranged 22.2–25.1.
+
+### Latency after D11 (commit 7852fbb; 5/5 pass)
+
+Same probe and browser; 5 consecutive single runs (`--workers 1`, 5 s apart).
+
+| Run | Pipeline p50 (ms) | Pipeline p95 (ms) | Pipeline max (ms) | Render p50 (ms) | Render p95 (ms) |
+| --- | --- | --- | --- | --- | --- |
+| 1 | 22.2 | 25.1 | 25.1 | 4.8 | 14.5 |
+| 2 | 22.2 | 25.1 | 28.0 | 7.2 | 16.3 |
+| 3 | 22.2 | 25.1 | 25.1 | 7.5 | 13.8 |
+| 4 | 22.2 | 25.1 | 25.1 | 5.3 | 15.1 |
+| 5 | 22.2 | 25.1 | 28.0 | 7.2 | 13.9 |
+
+- In the 6 prototype runs, trial 1 was shown on receipt of its first gated frame every time (25.1 ms ×3, 28.0 ×2, 30.9 ×1).
+- These are idle-machine runs. They do not cover the full e2e suite or a loaded machine, where the flakiness was seen.
 
 **Voice-to-pixel estimate** against the owner's target of p95 ≤ 60 ms:
 
