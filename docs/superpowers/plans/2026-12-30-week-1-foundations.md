@@ -439,12 +439,12 @@
   - `micMissing` "No microphone found. Plug one in (wired earphones with a mic work great), then press Start."
   - `micUnknown` "Something stopped the microphone. Press Start to try again."
 
-- [ ] **Step 1: Write the failing unit tests** for `layoutPitchLine` with `width 1000, height 100, historySec 10, midiLow 50, midiHigh 64, now 20`:
+- [x] **Step 1: Write the failing unit tests** for `layoutPitchLine` with `width 1000, height 100, historySec 10, midiLow 50, midiHigh 64, now 20`:
   - a frame at `t 15, midi 57` → point `[500, 50]`;
   - a frame at `t 9` is dropped;
   - voiced, unvoiced, voiced → 2 segments;
   - `yOf(64) → 0`, `yOf(50) → 100`.
-- [ ] **Step 2: Write the failing e2e tests.**
+- [x] **Step 2: Write the failing e2e tests.**
   - `live line follows the voice` (fake mic `tone-224hz.wav`):
     - click Start;
     - within 3 s, the readout contains "A3" and `[data-zone]` is `on` with the text "Right on!";
@@ -453,9 +453,9 @@
     - the canvas has non-blank pixels (`getImageData` sum > 0).
   - `mic errors show guidance`: `page.addInitScript` makes `navigator.mediaDevices.getUserMedia` reject with `new DOMException("", "NotAllowedError")` → after Start, `en.micDenied` is visible and Start is enabled again. Repeat with `NotFoundError` → `en.micMissing`.
   - `no red in feedback`: for each zone, the computed `color` of `[data-zone]` is not red (R > 180 with G < 100 and B < 100 fails the test).
-- [ ] **Step 3: Run the tests.** Expected: FAIL.
-- [ ] **Step 4: Implement** the layout, component, screen and i18n.
-- [ ] **Step 5: Run the tests.** `npm test && npm run test:e2e`. Expected: PASS.
+- [x] **Step 3: Run the tests.** Expected: FAIL.
+- [x] **Step 4: Implement** the layout, component, screen and i18n.
+- [x] **Step 5: Run the tests.** `npm test && npm run test:e2e`. Expected: PASS.
 - [ ] **Step 6: Voice-coach review.** Dispatch `voice-coach` on `src/ui/i18n/en.ts` and `LivePitch.tsx` (copy and colours only). Apply its edits. If it changes a string, update the e2e assertions to match `en.ts` by reference (import `en`), not by literal.
 - [ ] **Step 7: Commit.** `git commit -m "Add live pitch line screen with feedback zones and mic error guidance"`
 

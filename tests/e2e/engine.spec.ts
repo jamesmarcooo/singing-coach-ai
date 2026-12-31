@@ -1,5 +1,6 @@
 import { fileURLToPath } from "node:url";
 import { expect, test } from "@playwright/test";
+import { en } from "../../src/ui/i18n/en";
 import { chromiumLaunchOptions } from "./support/launch";
 // Brings the typed `window.__scai` global into scope.
 import type {} from "../../src/debug";
@@ -16,7 +17,7 @@ test.use({
 
 test("engine emits voiced A3 frames from the mic", async ({ page }) => {
   await page.goto("/?debug=1");
-  await page.getByTestId("debug-start").click();
+  await page.getByRole("button", { name: en.start }).click();
 
   const result = await page.evaluate(async () => {
     const engine = window.__scai!.engine;
@@ -85,4 +86,52 @@ test("engine stops cleanly and starts again", async ({ page }) => {
   expect(result.restarted.state).toBe("running");
   expect(result.restarted.newContext).toBe(true);
   expect(result.restarted.frames).toBeGreaterThan(0);
+});
+
+test("stop during start, then start again: the last call wins", async ({ page }) => {
+  await page.goto("/?debug=1");
+
+  const result = await page.evaluate(async () => {
+    const engine = window.__scai!.engine;
+    const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+    const settle = (p: Promise<void>) =>
+      p.then(
+        () => "resolved",
+        (e: unknown) => `rejected:${(e as Error).name}`,
+      );
+
+    // start → stop while the start is in flight → start again.
+    const first = settle(engine.start());
+    const stopped = settle(engine.stop());
+    const second = settle(engine.start());
+    const outcomes = { first: await first, stopped: await stopped, second: await second };
+
+    let frames = 0;
+    const off = engine.onFrame(() => frames++);
+    await sleep(500);
+    off();
+    const end = {
+      running: engine.running,
+      state: engine.context?.state ?? null,
+      frames,
+    };
+
+    // start → stop: the start must not report success once the stop has torn it down.
+    await engine.stop();
+    const lone = settle(engine.start());
+    await engine.stop();
+    const loneOutcome = await lone;
+    const afterLone = { running: engine.running, context: engine.context };
+    return { outcomes, end, loneOutcome, afterLone };
+  });
+  test.info().annotations.push({ type: "race", description: JSON.stringify(result) });
+
+  expect(result.outcomes.first).toBe("rejected:StartCancelledError");
+  expect(result.outcomes.stopped).toBe("resolved");
+  expect(result.outcomes.second).toBe("resolved");
+  expect(result.end.running).toBe(true);
+  expect(result.end.state).toBe("running");
+  expect(result.end.frames).toBeGreaterThan(0);
+  expect(result.loneOutcome).toBe("rejected:StartCancelledError");
+  expect(result.afterLone).toEqual({ running: false, context: null });
 });

@@ -31,3 +31,11 @@ export function toMicError(err: unknown): MicError {
       return new MicError("unknown", err);
   }
 }
+
+/** A start() that a later stop() overtook. Not a failure: the UI ignores it. */
+export class StartCancelledError extends Error {
+  constructor() {
+    super("Audio start was cancelled by stop()");
+    this.name = "StartCancelledError";
+  }
+}
