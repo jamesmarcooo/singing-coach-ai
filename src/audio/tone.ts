@@ -1,0 +1,168 @@
+/**
+ * Reference tones (spec §3.2 M4, §3.5): played in the learner's octave at gain 0.25, with a
+ * 10 ms attack and release. While the engine runs, tones play on its AudioContext and the mic is
+ * muted from tone start to tone end + 80 ms; otherwise a private context is created on first use.
+ * All timing is on the context clock.
+ */
+import { midiToHz } from "../domain/pitch/notes";
+import type { AudioEngine } from "./engine";
+
+export type Timbre = "soft" | "pure";
+/** Context seconds. muteUntil = endAt + 0.08. */
+export type ToneSchedule = { startAt: number; endAt: number; muteUntil: number };
+
+export interface ToneGenerator {
+  /** Resolves at the tone's endAt (context clock). */
+  play(midi: number, ms: number, timbre?: Timbre): Promise<void>;
+  /** Two tones with a gap between them; resolves at the second tone's endAt. */
+  playPair(
+    a: number,
+    b: number,
+    opts?: { toneMs?: number; gapMs?: number; timbre?: Timbre },
+  ): Promise<void>;
+}
+
+const DEFAULT_LEAD_SEC = 0.05;
+const MUTE_TAIL_SEC = 0.08;
+const PEAK_GAIN = 0.25;
+const RAMP_SEC = 0.01;
+const SOFT_LOWPASS_HZ = 2500;
+const SOFT_TRIANGLE_MIX = 0.7;
+const SOFT_SAWTOOTH_MIX = 0.3;
+const DEFAULT_PAIR_TONE_MS = 600;
+const DEFAULT_PAIR_GAP_MS = 400;
+/** Backstop if a context stops running mid-tone and onended never fires. */
+const SAFETY_MARGIN_MS = 500;
+
+export function toneSchedule(now: number, ms: number, leadSec = DEFAULT_LEAD_SEC): ToneSchedule {
+  const startAt = now + leadSec;
+  const endAt = startAt + ms / 1000;
+  return { startAt, endAt, muteUntil: endAt + MUTE_TAIL_SEC };
+}
+
+/** Builds and schedules one tone; resolves when it has stopped, after its nodes are released. */
+function scheduleTone(
+  ctx: AudioContext,
+  midi: number,
+  timbre: Timbre,
+  startAt: number,
+  endAt: number,
+): Promise<void> {
+  const hz = midiToHz(midi);
+  const envelope = ctx.createGain();
+  const g = envelope.gain;
+  g.setValueAtTime(0, startAt);
+  g.linearRampToValueAtTime(PEAK_GAIN, startAt + RAMP_SEC);
+  g.setValueAtTime(PEAK_GAIN, endAt - RAMP_SEC);
+  g.linearRampToValueAtTime(0, endAt);
+  envelope.connect(ctx.destination);
+
+  const nodes: AudioNode[] = [envelope];
+  const oscillators: OscillatorNode[] = [];
+  const addOsc = (type: OscillatorType, into: AudioNode, mix?: number) => {
+    const osc = ctx.createOscillator();
+    osc.type = type;
+    osc.frequency.value = hz;
+    if (mix === undefined) {
+      osc.connect(into);
+    } else {
+      const level = ctx.createGain();
+      level.gain.value = mix;
+      osc.connect(level);
+      level.connect(into);
+      nodes.push(level);
+    }
+    oscillators.push(osc);
+    nodes.push(osc);
+  };
+
+  if (timbre === "pure") {
+    addOsc("sine", envelope);
+  } else {
+    const lowpass = ctx.createBiquadFilter();
+    lowpass.type = "lowpass";
+    lowpass.frequency.value = SOFT_LOWPASS_HZ;
+    lowpass.connect(envelope);
+    nodes.push(lowpass);
+    addOsc("triangle", lowpass, SOFT_TRIANGLE_MIX);
+    addOsc("sawtooth", lowpass, SOFT_SAWTOOTH_MIX);
+  }
+
+  return new Promise<void>((resolve) => {
+    let finished = false;
+    const finish = () => {
+      if (finished) return;
+      finished = true;
+      clearTimeout(safety);
+      ctx.removeEventListener("statechange", onState);
+      for (const osc of oscillators) osc.onended = null;
+      for (const n of nodes) n.disconnect();
+      resolve();
+    };
+    const onState = () => {
+      if (ctx.state === "closed") finish();
+    };
+    ctx.addEventListener("statechange", onState);
+    const safety = setTimeout(
+      finish,
+      Math.max(0, endAt - ctx.currentTime) * 1000 + SAFETY_MARGIN_MS,
+    );
+    // The release ends at endAt, so stopping there cuts nothing audible.
+    oscillators[0]!.onended = finish;
+    for (const osc of oscillators) {
+      osc.start(startAt);
+      osc.stop(endAt);
+    }
+  });
+}
+
+export function createToneGenerator(engine: AudioEngine): ToneGenerator {
+  let privateCtx: AudioContext | null = null;
+
+  /**
+   * The engine's context while it runs (with mic muting), else the private one. Synchronous, so
+   * the private context is created inside the caller's user gesture; `ready` is set only when it
+   * still has to be resumed.
+   */
+  function target(): { ctx: AudioContext; mute: boolean; ready: Promise<void> | null } {
+    const engineCtx = engine.running ? engine.context : null;
+    if (engineCtx) return { ctx: engineCtx, mute: true, ready: null };
+    if (!privateCtx || privateCtx.state === "closed") {
+      privateCtx = new AudioContext({ latencyHint: "interactive" });
+    }
+    const ready = privateCtx.state === "running" ? null : privateCtx.resume();
+    return { ctx: privateCtx, mute: false, ready };
+  }
+
+  /** Runs `schedule` now if the context is ready, else once it has resumed. */
+  function withContext(schedule: (ctx: AudioContext, mute: boolean) => Promise<void>) {
+    const { ctx, mute, ready } = target();
+    return ready ? ready.then(() => schedule(ctx, mute)) : schedule(ctx, mute);
+  }
+
+  return {
+    play(midi, ms, timbre = "soft") {
+      return withContext((ctx, mute) => {
+        const s = toneSchedule(ctx.currentTime, ms);
+        if (mute) engine.muteBetween(s.startAt, s.muteUntil);
+        return scheduleTone(ctx, midi, timbre, s.startAt, s.endAt);
+      });
+    },
+
+    playPair(a, b, opts = {}) {
+      const { toneMs = DEFAULT_PAIR_TONE_MS, gapMs = DEFAULT_PAIR_GAP_MS, timbre = "soft" } = opts;
+      return withContext(async (ctx, mute) => {
+        const first = toneSchedule(ctx.currentTime, toneMs);
+        const second = toneSchedule(first.endAt, toneMs, gapMs / 1000);
+        if (mute) {
+          engine.muteBetween(first.startAt, first.muteUntil);
+          engine.muteBetween(second.startAt, second.muteUntil);
+        }
+        await Promise.all([
+          scheduleTone(ctx, a, timbre, first.startAt, first.endAt),
+          scheduleTone(ctx, b, timbre, second.startAt, second.endAt),
+        ]);
+      });
+    },
+  };
+}
