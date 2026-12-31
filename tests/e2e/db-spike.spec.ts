@@ -59,5 +59,12 @@ test("second tab reports locked storage", async ({ page, context }) => {
   await second.goto("/#/spike/db");
   await expect(second.getByText(LOCKED_MESSAGE)).toBeVisible({ timeout: 7000 });
 
+  // Re-read storage from scratch: the second tab's failed open must not have wiped anything,
+  // and the first tab must still be able to write.
+  await second.close();
+  await page.reload();
+  await expect(page.getByText("Storage ready: opfs-sahpool")).toBeVisible();
   await expect(page.getByText("Count: 2", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Add one" }).click();
+  await expect(page.getByText("Count: 3", { exact: true })).toBeVisible();
 });

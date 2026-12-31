@@ -51,9 +51,17 @@ async function countRows(db: Kysely<SpikeDb>): Promise<number> {
   return Number(row.n);
 }
 
-function messageFor(err: unknown): string {
+/** Only a failed or timed-out open means another tab holds the storage. */
+export function messageFor(err: unknown): string {
+  if (err instanceof DbError && (err.code === "init-failed" || err.code === "init-timeout")) {
+    return t.lockedElsewhere;
+  }
+  return t.unexpectedError;
+}
+
+function showError(err: unknown): Status {
   console.error(err);
-  return err instanceof DbError ? t.lockedElsewhere : t.unexpectedError;
+  return { kind: "error", message: messageFor(err) };
 }
 
 function download(bytes: Uint8Array, filename: string) {
@@ -82,7 +90,7 @@ export function DbSpike() {
         setCount(n);
       })
       .catch((err: unknown) => {
-        if (active) setStatus({ kind: "error", message: messageFor(err) });
+        if (active) setStatus(showError(err));
       });
     return () => {
       active = false;
@@ -95,7 +103,7 @@ export function DbSpike() {
       await db.insertInto("spike_counter").values({ created_at: new Date().toISOString() }).execute();
       setCount(await countRows(db));
     } catch (err) {
-      setStatus({ kind: "error", message: messageFor(err) });
+      setStatus(showError(err));
     }
   }
 
@@ -106,7 +114,7 @@ export function DbSpike() {
       setExportedBytes(bytes.byteLength);
       download(bytes, BACKUP_FILENAME);
     } catch (err) {
-      setStatus({ kind: "error", message: messageFor(err) });
+      setStatus(showError(err));
     }
   }
 
