@@ -1,7 +1,7 @@
 # ADR-0002: Live pitch engine (as built in Week 1)
 
 - **Status:** Accepted
-- **Date:** 2026-12-31
+- **Date:** 2026-12-31 (amended 2026-12-31: D9, F-2, review fixes)
 - **Spec:** §6.1 (live engine parameters), §10.2 (latency budget), §10.5 (no allocation in the hot path), §11.1 (latency gate), §11.2 (accuracy validation)
 
 ## Context
@@ -35,7 +35,7 @@ We use pitchy 4.1.0's allocation-free `Autocorrelator`. NSDF normalisation, key-
 - **Licence:** pitchy is **MIT**, checked against its `LICENSE` file and `package.json`. This corrects the spec's "permissive (ISC-style)". The MIT notice sits in the header of `pitch-core.ts` and in `THIRD_PARTY_NOTICES.md`.
 - **Proof:** `tests/heap/pitch-core.heap.test.ts` (the `--expose-gc` project) asserts heap growth under 64 KB over 5,000 analyses.
   - It first runs an unmeasured warm-up round of the same size (T9-3), because JIT tier-up allocations are not steady-state per-frame allocations.
-  - A negative control (raw `findPitch`) and an injected per-call allocation must both still fail it.
+  - The test includes a negative control (raw `findPitch`) that must fail it. Injecting a per-call allocation was a one-off manual sensitivity check (it failed the gate, 323,568 bytes), not part of the test.
 - **Fallback:** if accuracy ever regresses against pitchy, go back to pitchy and record the allocation cost.
 
 ### D2: Mode switching is clarity-gated; unvoiced tails keep low mode (T4-2, T6-3)
@@ -54,7 +54,7 @@ The analyser reuses one voiced and one unvoiced frame object. A single object wh
 
 - **Known limit:** boxing at the call site still allocates about 6 KB/s (measured by the implementer).
 - **Test gap:** the heap test feeds HOP-sized (128-sample) blocks with integer times, not a double `currentTime`.
-- **If this proves wrong:** switch the interface to `blockStartFrame`.
+- **If this proves mistaken:** switch the interface to `blockStartFrame`.
 
 ### D5: Low-mode window 2048 → 1536 (deviation from §6.1; T6-3, T6-5)
 
@@ -134,7 +134,7 @@ Readings fall on 2.9 ms steps (128 samples at 44.1 kHz). Running the spec in iso
 - Low-mode entry and the median stay at 3 frames (T9-2).
 - The measurement definition and the 30 ms / 20-trial gate are unchanged.
 
-**What pass-through allows.** A lone voiced frame that passed every gate now shows for one frame (2.9 ms) before the median clears it. A pitch change inside a voiced run is smoothed as before. In the synthetic suite those frames are correct-pitch frames in 10 dB noise (RPA rose 0.8865 → 0.9029), and noise-only tails produce none.
+**What pass-through allows.** A lone voiced frame that passed every gate now shows for one frame (2.9 ms) before the median clears it. A pitch change inside a voiced run is smoothed as before. In the synthetic suite those frames are correct-pitch frames in 10 dB noise (RPA rose 0.8865 → 0.9029), and noise-only tails produce none. Scoring must ignore note events shorter than the minimum note length (spec §6.2, ≥ 250 ms), so one-frame pass-through specks can't affect scores.
 
 **Cost.**
 
@@ -149,6 +149,31 @@ Readings fall on 2.9 ms steps (128 samples at 44.1 kHz). Running the spec in iso
 - **Debug hook (Task 7/9 note):** `window.__scai` (engine and `measureLatency`) is reachable on the deployed Pages site under `?debug=1`. This is deliberate: e2e and manual latency checks need it, and it exposes no data and makes no network calls. The probe module ships in the bundle but only runs from the hook.
 - **E2E harness (T9-5, T9-6):** `reuseExistingServer` was tried and reverted, because it can test a stale build and did not fix Vite's preview lock. Pause a few seconds between local Playwright runs.
 
+### D9: Window sizes scale with the sample rate (ruling F-1)
+
+**Finding (final branch review).** All sizes were fixed in samples, so at high native rates the windows shrink in milliseconds. At 96 kHz the 1024 window is 10.7 ms, and low mode never engages. Voiced fraction for a steady harmonic tone: 82.4 Hz 0.00, 98 Hz 0.09, 110 Hz 0.37. Notes at or below about 110 Hz are mostly lost at 88.2 and 96 kHz.
+
+**Decision.** Multiply every sample-count size (normal window, low window, ring, hop) by k, so the analysis keeps §6.1's timing in milliseconds at the native rate, with no resampling:
+
+- **k = the smallest power of two ≥ sampleRate / 48000**, giving 1 at 44.1/48 kHz, 2 at 64–96 kHz and 4 at 176.4/192 kHz.
+- k = 1 at 44.1 and 48 kHz, so the accuracy and latency evidence below is unchanged.
+- The controller's first draft, `max(1, round(sampleRate/48000))`, was amended for two reasons:
+  - **Ring mask:** the ring index uses a power-of-two mask, and round can give k = 3 (e.g. 128 or 144 kHz), which breaks it.
+  - **64 kHz:** round gives k = 1 there, and 82.4 Hz then stays in normal mode (voiced 0.94). With k = 2 it is voiced 1.00 in low mode.
+- Measured on the same tone with scaled sizes: 82.4, 98 and 110 Hz are voiced and correct 1.00 at 64, 96, 176.4 and 192 kHz, and low mode engages.
+
+**CPU** (Node, per frame; frame rate in frames/s is unchanged):
+
+| Rate | k | Normal mode | Low mode |
+| --- | --- | --- | --- |
+| 48 kHz | 1 | 66 µs (2.5% of a core) | 119 µs (4.4%) |
+| 96 kHz | 2 | 126 µs (4.7%) | 281 µs (10.5%) |
+| 192 kHz | 4 | 279 µs (10.4%) | 547 µs (20.5%) |
+
+Every case stays well inside the 2.7 ms hop. The heap test should also run at k = 2.
+
+**Tests:** pitch-core unit tests and accuracy cells at 88.2 and 96 kHz for MIDI 40–47 (low mode engages, RPA ≥ 0.90, 0 octave errors), plus a unit test of k at 44.1, 48, 64, 88.2, 96 and 192 kHz.
+
 ## Consequences
 
 - **Latency:** low-mode window delay falls from 21.3 to 16 ms (D5). Onset detection is about 9 ms faster (D7).
@@ -157,13 +182,14 @@ Readings fall on 2.9 ms steps (128 samples at 44.1 kHz). Running the spec in iso
   - §6.1 and §10.1 should give hop 128 and a 1536 low window;
   - §6.1 should give the guard-then-median order;
   - §6.1 should call pitchy MIT.
+- **Mic or context loss (ruling F-2):** losing the mic or the audio context mid-session stops the engine and shows the existing `micUnknown` copy. A wall-clock staleness rule keeps the readout from holding a stale pitch.
 - **Frame time:** `t` jumps back 256 samples (5.3 ms at 48 kHz) on entering low mode and forward on exit. Consumers draw in arrival order or clamp `t` so it never decreases.
-- **Octave re-onset:** `accepted` survives silence. A new note an octave away from the last one shows the old note for up to 7 frames (≈ 20 ms) before the guard accepts it. Alternating octaves share one pending run.
+- **Octave re-onset:** `accepted` survives silence. A new note an octave away from the last one is held for 7 frames by the guard and shown for 8 after the median (≈ 23 ms at 44.1 kHz) before the new note appears. Alternating octaves share one pending run.
 
 ### Known limits
 
 - **Wide vibrato on low notes:**
-  - C2–A2 (MIDI 36–45) with ±60¢ vibrato, from silence, drops up to 32% of frames (worst: 44.1 kHz, MIDI 40). These show as gaps in the line, never wrong notes; ±30¢ is unaffected.
+  - C2–A2 (MIDI 36–45) with ±60¢ vibrato, from silence, drops up to 32% of frames (worst: 44.1 kHz, MIDI 40). These show as gaps in the line, never off-pitch notes; ±30¢ is unaffected.
   - Candidate fix, to be decided on real data: clarity 0.80 in low mode plus the sr/60 lag cap. pYIN is the fallback.
 - **Vibrato at 10 dB SNR:**
   - In white noise at 10 dB the NSDF peak tops out at about S/(S+N) ≈ 0.91, so vibrato pushes frames under the 0.90 clarity gate.
