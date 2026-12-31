@@ -74,7 +74,8 @@ describe("audio hot path heap growth", () => {
   });
 
   // ADR-0002 D9: at 96 kHz every size doubles (k = 2). 98 Hz keeps it in low mode, the larger
-  // window. Same threshold as at 48 kHz.
+  // window. Same threshold as at 48 kHz. Its windows are twice as long, so on a busy machine it can
+  // exceed Vitest's 5 s default timeout; it gets 30 s.
   test("PitchAnalyzer at 96 kHz (k = 2): 5,000 analyses grow the heap by < 64 KB", () => {
     const sr = 96000;
     const sizes = analysisSizes(sr);
@@ -94,7 +95,7 @@ describe("audio hot path heap growth", () => {
     expect(counts[1]).toBeGreaterThan(WARMUP + ANALYSES - 100);
     expect(analyzer.mode).toBe("low");
     expect(growth).toBeLessThan(THRESHOLD_BYTES);
-  });
+  }, 30_000);
 
   test("negative control: pitchy's findPitch exceeds the threshold", () => {
     const detector = PitchDetector.forFloat32Array(1024);
