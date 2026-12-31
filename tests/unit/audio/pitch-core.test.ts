@@ -1,0 +1,159 @@
+import { describe, expect, test } from "vitest";
+import { PitchAnalyzer, type PitchFrame } from "../../../src/audio/pitch-core";
+import { concat, constant, silence, synth } from "../../support/signals";
+
+const BLOCK = 128;
+
+/** Feeds `signal` in 128-sample blocks starting at `startTime`; returns copies of every frame. */
+function run(
+  analyzer: PitchAnalyzer,
+  signal: Float32Array,
+  sampleRate: number,
+  startTime = 0,
+  onBlock?: (frames: PitchFrame[]) => void,
+): PitchFrame[] {
+  const frames: PitchFrame[] = [];
+  for (let offset = 0; offset + BLOCK <= signal.length; offset += BLOCK) {
+    analyzer.process(
+      signal.subarray(offset, offset + BLOCK),
+      startTime + offset / sampleRate,
+      (f) => frames.push({ ...f }),
+    );
+    onBlock?.(frames);
+  }
+  return frames;
+}
+
+function median(values: number[]): number {
+  const sorted = [...values].sort((a, b) => a - b);
+  const mid = Math.floor(sorted.length / 2);
+  return sorted.length % 2 === 1 ? sorted[mid]! : (sorted[mid - 1]! + sorted[mid]!) / 2;
+}
+
+function cents(hz: number, ref: number): number {
+  return 1200 * Math.log2(hz / ref);
+}
+
+function medianHzAfter(frames: PitchFrame[], afterSec: number): number {
+  return median(frames.filter((f) => f.t >= afterSec && f.hz !== null).map((f) => f.hz as number));
+}
+
+describe("PitchAnalyzer", () => {
+  test("detects A3 at 48 kHz", () => {
+    const sr = 48000;
+    const frames = run(
+      new PitchAnalyzer({ sampleRate: sr }),
+      synth("saw", constant(220), 1, sr),
+      sr,
+    );
+    expect(Math.abs(cents(medianHzAfter(frames, 0.05), 220))).toBeLessThanOrEqual(5);
+  });
+
+  test("detects A3 at 44.1 kHz", () => {
+    const sr = 44100;
+    const frames = run(
+      new PitchAnalyzer({ sampleRate: sr }),
+      synth("saw", constant(220), 1, sr),
+      sr,
+    );
+    expect(Math.abs(cents(medianHzAfter(frames, 0.05), 220))).toBeLessThanOrEqual(5);
+  });
+
+  test("frame timing", () => {
+    const sr = 48000;
+    const start = 2.5;
+    const frames = run(
+      new PitchAnalyzer({ sampleRate: sr }),
+      synth("saw", constant(220), 0.5, sr),
+      sr,
+      start,
+    );
+    expect(frames.length).toBeGreaterThan(10);
+    expect(frames[0]!.emittedAt).toBeCloseTo(start + 1024 / sr, 9);
+    expect(frames[0]!.t).toBeCloseTo(frames[0]!.emittedAt - 512 / sr, 9);
+    for (let i = 1; i < frames.length; i++) {
+      expect(Math.abs(frames[i]!.emittedAt - frames[i - 1]!.emittedAt - 256 / sr)).toBeLessThan(
+        1e-9,
+      );
+    }
+  });
+
+  test("silence yields null hz", () => {
+    const sr = 48000;
+    const frames = run(new PitchAnalyzer({ sampleRate: sr }), silence(0.5, sr), sr);
+    expect(frames.length).toBeGreaterThan(0);
+    for (const f of frames) {
+      expect(f.hz).toBeNull();
+      expect(f.rms).toBe(-120);
+    }
+  });
+
+  test("rms is dBFS over the analysed window", () => {
+    const sr = 48000;
+    // 234.375 Hz is exactly 5 periods per 1024 samples at 48 kHz, so the window RMS of a
+    // 0.5-peak sine is exactly 0.5/√2 → 20·log10(0.3536) ≈ −9.03 dBFS.
+    const frames = run(
+      new PitchAnalyzer({ sampleRate: sr }),
+      synth("sine", constant(234.375), 0.5, sr),
+      sr,
+    );
+    const last = frames[frames.length - 1]!;
+    expect(last.rms).toBeCloseTo(20 * Math.log10(0.5 / Math.SQRT2), 3);
+    expect(last.clarity).toBeGreaterThan(0.9);
+    expect(last.clarity).toBeLessThanOrEqual(1);
+  });
+
+  test("switches to low mode below 110 Hz", () => {
+    const sr = 48000;
+    const analyzer = new PitchAnalyzer({ sampleRate: sr });
+    expect(analyzer.mode).toBe("normal");
+    const low = run(analyzer, synth("saw", constant(82.41), 1, sr), sr);
+    expect(analyzer.mode).toBe("low");
+    expect(Math.abs(cents(medianHzAfter(low, 0.05), 82.41))).toBeLessThanOrEqual(10);
+    // In low mode the window is 2048, so t sits 1024 samples before emittedAt.
+    const last = low[low.length - 1]!;
+    expect(last.t).toBeCloseTo(last.emittedAt - 1024 / sr, 9);
+
+    run(analyzer, synth("saw", constant(220), 1, sr), sr, 1);
+    expect(analyzer.mode).toBe("normal");
+  });
+
+  test("null pitch keeps low mode (no exit on silence)", () => {
+    const sr = 48000;
+    const analyzer = new PitchAnalyzer({ sampleRate: sr });
+    const signal = concat(synth("saw", constant(82.41), 0.5, sr), silence(0.3, sr));
+    const frames = run(analyzer, signal, sr);
+    const silent = frames.filter((f) => f.t - 1024 / sr >= 0.5);
+    expect(silent.length).toBeGreaterThan(10);
+    expect(silent.every((f) => f.hz === null)).toBe(true);
+    expect(analyzer.mode).toBe("low");
+  });
+
+  test("does not allocate per block", () => {
+    const sr = 48000;
+    const analyzer = new PitchAnalyzer({ sampleRate: sr });
+    const signal = synth("saw", constant(220), (1000 * BLOCK) / sr, sr);
+    const blocks: Float32Array[] = [];
+    for (let i = 0; i < 1000; i++) blocks.push(signal.subarray(i * BLOCK, (i + 1) * BLOCK));
+    let frames = 0;
+    const onFrame = (): void => {
+      frames++;
+    };
+
+    const original = globalThis.Float32Array;
+    let constructs = 0;
+    globalThis.Float32Array = new Proxy(original, {
+      construct(target, args, newTarget) {
+        constructs++;
+        return Reflect.construct(target, args, newTarget) as object;
+      },
+    });
+    try {
+      for (let i = 0; i < 1000; i++) analyzer.process(blocks[i]!, (i * BLOCK) / sr, onFrame);
+    } finally {
+      globalThis.Float32Array = original;
+    }
+    expect(frames).toBeGreaterThan(400);
+    expect(constructs).toBe(0);
+  });
+});

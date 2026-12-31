@@ -247,22 +247,22 @@
   }
   ```
 
-- [ ] **Step 1: Write the failing tests.** Feed signals in 128-sample blocks; collect copies of the frames.
+- [x] **Step 1: Write the failing tests.** Feed signals in 128-sample blocks; collect copies of the frames.
   - `detects A3 at 48 kHz`: 1 s of `synth("saw", constant(220), …, 48000)`. The median `hz` of frames after 50 ms is within ±5 cents of 220.
   - `detects A3 at 44.1 kHz`: the same at `sampleRate: 44100`.
   - `frame timing`: frames are 256/sr apart (±1e-9). The first frame's `emittedAt` = `blockStartTime + 1024/sr` (the first full window), and its `t = emittedAt − 512/sr`.
   - `silence yields null hz`: every frame of 0.5 s of silence has `hz === null` and `rms === -120`.
   - `switches to low mode below 110 Hz`: on 1 s of E2 (`saw`, 82.41 Hz), `mode` becomes `"low"` and the median `hz` is within ±10 cents of 82.41. Feeding a following 1 s of A3 returns `mode` to `"normal"`.
   - `does not allocate per block`: after constructing the analyzer, replace `globalThis.Float32Array` with a `Proxy` whose `construct` trap counts calls. 1000 `process` calls → 0 constructs. Restore it in `finally`. If pitchy itself allocates, report it rather than working around it.
-- [ ] **Step 2: Run the tests.** `npx vitest run tests/unit/audio`. Expected: FAIL.
-- [ ] **Step 3: Implement.**
+- [x] **Step 2: Run the tests.** `npx vitest run tests/unit/audio`. Expected: FAIL.
+- [x] **Step 3: Implement.**
   - A 2048-sample ring buffer.
   - Two preallocated detectors (1024, 2048) and two preallocated window views (copy from the ring into a fixed `Float32Array` per size).
   - One reused frame object.
   - The mode switch counts consecutive frames with `hz < 110` (enter after 3) and switches back on the first frame with `hz > 130`.
   - RMS = `20·log10(sqrt(mean(x²)))`, clamped to −120.
-- [ ] **Step 4: Run the tests.** Expected: PASS.
-- [ ] **Step 5: Commit.** `git commit -m "Add allocation-free PitchAnalyzer with low-voice mode"`
+- [x] **Step 4: Run the tests.** Expected: PASS.
+- [x] **Step 5: Commit.** `git commit -m "Add allocation-free PitchAnalyzer with low-voice mode"`
 
 ---
 
