@@ -23,7 +23,9 @@ function silentEngine(overrides: Partial<AudioEngine> = {}) {
     }),
     stop: vi.fn(async () => {}),
     onFrame: vi.fn(() => unsubscribe),
+    onState: vi.fn(() => () => {}),
     context: ctx,
+    stream: null,
     running: false,
     ...overrides,
   };

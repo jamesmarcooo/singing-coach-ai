@@ -43,4 +43,24 @@ describe("readoutView (hold through brief unvoiced gaps)", () => {
       dimmed: false,
     });
   });
+
+  // ADR-0002 F-2: if frames stop arriving (mic or context lost), the readout must not freeze
+  // on the last note. The third argument is wall-clock seconds since any frame arrived.
+  test("shows the listening cue after more than 500 ms of wall clock without any frame", () => {
+    expect(readoutView(3, { midi: 57.3, t: 3 }, 0.51)).toEqual({ kind: "listening" });
+    expect(readoutView(3, { midi: 57.3, t: 3 }, 5)).toEqual({ kind: "listening" });
+  });
+
+  test("frames arriving within 500 ms of wall clock keep the reading", () => {
+    expect(readoutView(3, { midi: 57.3, t: 3 }, 0.5)).toEqual({
+      kind: "reading",
+      midi: 57.3,
+      dimmed: false,
+    });
+    expect(readoutView(3, { midi: 57.3, t: 3 }, 0)).toEqual({
+      kind: "reading",
+      midi: 57.3,
+      dimmed: false,
+    });
+  });
 });

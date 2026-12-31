@@ -5,16 +5,16 @@ import { MicError, StartCancelledError, type MicErrorKind } from "../../audio/ty
 import { feedbackZone, type FeedbackZone } from "../../domain/pitch/feedback";
 import { noteName } from "../../domain/pitch/notes";
 import { en } from "../i18n/en";
-import { FrameRing } from "../pitch-line/frame-ring";
-import { PitchLine } from "../pitch-line/PitchLine";
+import { FrameRing, frameRingCapacity } from "../pitch-line/frame-ring";
+import { HISTORY_SEC, PitchLine } from "../pitch-line/PitchLine";
 import { readoutView, type LastVoiced } from "../pitch-line/readout";
 
 const DEFAULT_TARGET = 57; // A3
 const TARGET_MIN = 40;
 const TARGET_MAX = 76;
 const TOLERANCE_CENTS = 50;
-/** 10 s of 128-sample hops at up to ~100 kHz. */
-const RING_CAPACITY = 8192;
+/** Sizes the frame ring until the engine reports its real rate (resized on every start). */
+const ASSUMED_SAMPLE_RATE = 48000;
 
 /** Zone colours (§3.4): green, amber with an arrow, soft blue. Never red. */
 const ZONE_STYLE: Record<FeedbackZone, { color: string; arrow: string }> = {
@@ -38,19 +38,42 @@ const sameReading = (a: Reading, b: Reading) =>
   (a !== null && b !== null && a.note === b.note && a.zone === b.zone && a.dimmed === b.dimmed);
 
 export function LivePitch({ engine = audioEngine }: { engine?: AudioEngine }) {
-  const [ring] = useState(() => new FrameRing(RING_CAPACITY));
+  const [ring] = useState(() => new FrameRing(frameRingCapacity(ASSUMED_SAMPLE_RATE, HISTORY_SEC)));
   const [status, setStatus] = useState<Status>("idle");
   const [error, setError] = useState<MicErrorKind | null>(null);
   const [target, setTarget] = useState(DEFAULT_TARGET);
   const [reading, setReading] = useState<Reading>(null);
   const startedHere = useRef(false);
   const lastVoiced = useRef<LastVoiced | null>(null);
+  /** performance.now() when the last frame arrived (ADR-0002 F-2 staleness rule). */
+  const lastFrameAt = useRef(0);
 
   useEffect(
     () =>
       engine.onFrame((f) => {
+        lastFrameAt.current = performance.now();
         ring.push(f);
         if (f.voiced && f.midi !== null) lastVoiced.current = { midi: f.midi, t: f.t };
+      }),
+    [engine, ring],
+  );
+
+  // Keep the screen in step with the engine, whoever started or stopped it. A loss mid-session
+  // (ADR-0002 F-2) arrives with an error: show the micUnknown guidance and enable Start again.
+  // While this screen's own Stop is in progress, stop() sets idle when it finishes.
+  useEffect(
+    () =>
+      engine.onState((s) => {
+        if (s.running) {
+          // The ring holds HISTORY_SEC at the analyser's hop for the real rate (ADR-0002 D9).
+          const sampleRate = engine.context?.sampleRate;
+          if (sampleRate !== undefined) ring.resize(frameRingCapacity(sampleRate, HISTORY_SEC));
+          setStatus((prev) => (prev === "stopping" ? prev : "running"));
+          return;
+        }
+        startedHere.current = false;
+        if (s.error) setError(s.error.kind);
+        setStatus((prev) => (prev === "stopping" ? prev : "idle"));
       }),
     [engine, ring],
   );
@@ -61,7 +84,8 @@ export function LivePitch({ engine = audioEngine }: { engine?: AudioEngine }) {
     let raf = 0;
     const tick = () => {
       raf = requestAnimationFrame(tick);
-      const view = readoutView(ring.latest()?.t ?? null, lastVoiced.current);
+      const sinceFrameSec = (performance.now() - lastFrameAt.current) / 1000;
+      const view = readoutView(ring.latest()?.t ?? null, lastVoiced.current, sinceFrameSec);
       const next: Reading =
         view.kind === "reading"
           ? {
@@ -91,6 +115,7 @@ export function LivePitch({ engine = audioEngine }: { engine?: AudioEngine }) {
     setError(null);
     ring.clear();
     lastVoiced.current = null;
+    lastFrameAt.current = 0;
     setReading(null);
     setStatus("starting");
     startedHere.current = true;

@@ -2,6 +2,8 @@ import { fileURLToPath } from "node:url";
 import { expect, test, type Page } from "@playwright/test";
 import { en } from "../../src/ui/i18n/en";
 import { chromiumLaunchOptions } from "./support/launch";
+// Brings the typed `window.__scai` global into scope.
+import type {} from "../../src/debug";
 
 const TONE_WAV = fileURLToPath(new URL("../fixtures/generated/tone-224hz.wav", import.meta.url));
 
@@ -162,4 +164,50 @@ test("no red in feedback", async ({ page }) => {
   }
   // Each zone looks different.
   expect(new Set(Object.values(seen)).size).toBe(3);
+});
+
+// ADR-0002 F-2: losing the mic or the audio context mid-session stops the engine and shows the
+// existing micUnknown guidance, with Start enabled again.
+test.describe("mid-session loss", () => {
+  for (const how of ["track-ended", "context-suspended", "context-closed"] as const) {
+    test(`${how} → micUnknown, Start enabled again`, async ({ page }) => {
+      await page.goto("/?debug=1");
+      await startButton(page).click();
+      await expect(page.getByTestId("readout")).toContainText("A3", { timeout: 3000 });
+
+      await page.evaluate(async (kind) => {
+        const engine = window.__scai!.engine;
+        if (kind === "track-ended") {
+          const track = engine.stream!.getAudioTracks()[0]!;
+          // What the browser does when the device goes away: the track stops and fires ended.
+          track.stop();
+          track.dispatchEvent(new Event("ended"));
+        } else if (kind === "context-suspended") {
+          await engine.context!.suspend();
+        } else {
+          await engine.context!.close();
+        }
+      }, how);
+
+      await expect(page.getByText(en.micUnknown)).toBeVisible({ timeout: 2000 });
+      await expect(startButton(page)).toBeEnabled();
+      await expect(zone(page)).toHaveCount(0);
+      expect(await page.evaluate(() => window.__scai!.engine.running)).toBe(false);
+
+      // Start works again afterwards.
+      await startButton(page).click();
+      await expect(page.getByTestId("readout")).toContainText("A3", { timeout: 3000 });
+      await expect(page.getByRole("alert")).toHaveCount(0);
+    });
+  }
+
+  test("an engine stop from outside the screen returns the UI to idle", async ({ page }) => {
+    await page.goto("/?debug=1");
+    await startButton(page).click();
+    await expect(page.getByTestId("readout")).toContainText("A3", { timeout: 3000 });
+    await page.evaluate(() => window.__scai!.engine.stop());
+    await expect(startButton(page)).toBeEnabled();
+    await expect(page.getByText(en.prompt)).toBeVisible();
+    await expect(page.getByRole("alert")).toHaveCount(0);
+  });
 });

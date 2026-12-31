@@ -7,6 +7,12 @@ import type { PitchFrame } from "./pitch-core";
 import { MicError, StartCancelledError, toMicError } from "./types";
 import processorUrl from "./worklet/pitch-processor.ts?worker&url";
 
+/**
+ * Engine state for subscribers. `running: false` with an `error` means the engine stopped on its
+ * own because the mic or the audio context was lost mid-session (ADR-0002 F-2).
+ */
+export type EngineState = { running: boolean; error?: MicError };
+
 export interface AudioEngine {
   /** Opens the mic. Call from a user gesture. */
   start(opts?: { deviceId?: string }): Promise<void>;
@@ -15,7 +21,16 @@ export interface AudioEngine {
   stop(): Promise<void>;
   /** Returns an unsubscribe function. */
   onFrame(cb: (f: EngineFrame) => void): () => void;
+  /**
+   * State changes: `{ running: true }` once a start completes; `{ running: false }` on every
+   * stop(); `{ running: false, error }` (a MicError "unknown") when, while running, the mic track
+   * ends or the context goes suspended/interrupted/closed without the engine causing it. The
+   * engine has already stopped itself when that last one arrives. Returns an unsubscribe.
+   */
+  onState(cb: (s: EngineState) => void): () => void;
   readonly context: AudioContext | null;
+  /** The mic stream while the engine runs on the mic; null otherwise. */
+  readonly stream: MediaStream | null;
   readonly running: boolean;
 }
 
@@ -24,6 +39,8 @@ type Session = {
   node: AudioWorkletNode | null;
   source: AudioNode | null;
   stream: MediaStream | null;
+  /** Removes the loss listeners (set once the session is running). */
+  unwatch: (() => void) | null;
 };
 
 /** Spec M1/§10.1: raw mic signal, mono. */
@@ -50,6 +67,8 @@ async function openMic(deviceId?: string): Promise<MediaStream> {
 }
 
 async function teardown(s: Session): Promise<void> {
+  s.unwatch?.();
+  s.unwatch = null;
   s.source?.disconnect();
   if (s.node) {
     s.node.port.onmessage = null;
@@ -64,6 +83,7 @@ const noop = () => {};
 export function createAudioEngine(): AudioEngine {
   const pitch = createPitchEngine();
   const listeners = new Set<(f: EngineFrame) => void>();
+  const stateListeners = new Set<(s: EngineState) => void>();
   let session: Session | null = null;
   let running = false;
   let starting: Promise<void> | null = null;
@@ -76,6 +96,35 @@ export function createAudioEngine(): AudioEngine {
     for (const cb of listeners) cb(frame);
   }
 
+  function emit(state: EngineState): void {
+    for (const cb of stateListeners) cb(state);
+  }
+
+  /**
+   * ADR-0002 F-2: while `s` runs, a mic track that ends or a context that leaves "running"
+   * (suspended, interrupted, closed) means the session is lost. stop() and teardown remove
+   * these listeners first, and `running` is cleared synchronously by stop(), so the engine's own
+   * changes never count as a loss.
+   */
+  function watchForLoss(s: Session): void {
+    const lost = () => {
+      if (session !== s || !running) return;
+      void stopEngine(new MicError("unknown")).catch(noop);
+    };
+    const onStateChange = () => {
+      // "interrupted" (Safari) isn't in every lib's AudioContextState, so compare as a string.
+      const state: string = s.ctx.state;
+      if (state === "suspended" || state === "interrupted" || state === "closed") lost();
+    };
+    const tracks = s.stream?.getTracks() ?? [];
+    for (const track of tracks) track.addEventListener("ended", lost);
+    s.ctx.addEventListener("statechange", onStateChange);
+    s.unwatch = () => {
+      for (const track of tracks) track.removeEventListener("ended", lost);
+      s.ctx.removeEventListener("statechange", onStateChange);
+    };
+  }
+
   async function boot(
     gen: number,
     connectSource: (s: Session) => Promise<AudioNode> | AudioNode,
@@ -85,7 +134,7 @@ export function createAudioEngine(): AudioEngine {
     };
     // Created synchronously, inside the caller's user gesture, at the device's native rate.
     const ctx = new AudioContext({ latencyHint: "interactive" });
-    const s: Session = { ctx, node: null, source: null, stream: null };
+    const s: Session = { ctx, node: null, source: null, stream: null, unwatch: null };
     session = s;
     try {
       const resumed = ctx.resume();
@@ -110,11 +159,58 @@ export function createAudioEngine(): AudioEngine {
       await resumed;
       ensureCurrent();
       running = true;
+      watchForLoss(s);
+      // The context may have been lost while starting; then this start fails like any other.
+      if (ctx.state !== "running") throw new MicError("unknown");
+      emit({ running: true });
     } catch (err) {
-      if (session === s) session = null;
+      if (session === s) {
+        session = null;
+        running = false;
+      }
       await teardown(s).catch(() => {});
       throw gen !== generation ? new StartCancelledError() : err;
     }
+  }
+
+  function stopEngine(error?: MicError): Promise<void> {
+    // Cancel any in-flight start; a start() after this call waits for this stop.
+    generation++;
+    running = false;
+    // Detach the loss listeners now: the teardown below closes the context on purpose.
+    if (session?.unwatch) {
+      session.unwatch();
+      session.unwatch = null;
+    }
+    const inFlight = starting;
+    starting = null;
+    const previousStop = stopping;
+    const p = (async () => {
+      if (previousStop) await previousStop.catch(noop);
+      if (session && !session.node) {
+        // The start is still waiting (e.g. on a permission prompt). Don't wait for it:
+        // its generation is stale, so it tears its own session down when it wakes.
+        session = null;
+      } else if (inFlight) {
+        await inFlight.catch(noop);
+      }
+      const s = session;
+      session = null;
+      pitch.reset();
+      if (s) await teardown(s);
+    })();
+    stopping = p;
+    // Subscribers hear about the stop at once, before the teardown finishes.
+    emit(error ? { running: false, error } : { running: false });
+    p.then(
+      () => {
+        if (stopping === p) stopping = null;
+      },
+      () => {
+        if (stopping === p) stopping = null;
+      },
+    );
+    return p;
   }
 
   function begin(connectSource: (s: Session) => Promise<AudioNode> | AudioNode): Promise<void> {
@@ -154,36 +250,7 @@ export function createAudioEngine(): AudioEngine {
     },
 
     stop() {
-      // Cancel any in-flight start; a start() after this call waits for this stop.
-      generation++;
-      running = false;
-      const inFlight = starting;
-      starting = null;
-      const previousStop = stopping;
-      const p = (async () => {
-        if (previousStop) await previousStop.catch(noop);
-        if (session && !session.node) {
-          // The start is still waiting (e.g. on a permission prompt). Don't wait for it:
-          // its generation is stale, so it tears its own session down when it wakes.
-          session = null;
-        } else if (inFlight) {
-          await inFlight.catch(noop);
-        }
-        const s = session;
-        session = null;
-        pitch.reset();
-        if (s) await teardown(s);
-      })();
-      stopping = p;
-      p.then(
-        () => {
-          if (stopping === p) stopping = null;
-        },
-        () => {
-          if (stopping === p) stopping = null;
-        },
-      );
-      return p;
+      return stopEngine();
     },
 
     onFrame(cb) {
@@ -193,8 +260,19 @@ export function createAudioEngine(): AudioEngine {
       };
     },
 
+    onState(cb) {
+      stateListeners.add(cb);
+      return () => {
+        stateListeners.delete(cb);
+      };
+    },
+
     get context() {
       return session?.ctx ?? null;
+    },
+
+    get stream() {
+      return running ? (session?.stream ?? null) : null;
     },
 
     get running() {
