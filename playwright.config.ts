@@ -11,8 +11,6 @@ export default defineConfig({
   webServer: {
     command: "npm run build && npm run preview -- --port 4173 --strictPort",
     url: baseURL,
-    // Locally, back-to-back runs would otherwise trip over Vite's preview lock.
-    reuseExistingServer: !process.env.CI,
   },
   use: { baseURL },
   projects: [

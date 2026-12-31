@@ -13,4 +13,6 @@ test("pipeline latency p95 ≤ 30 ms", async ({ page }) => {
 
   expect(r.trials).toBe(20);
   expect(r.pipelineMs.p95).toBeLessThanOrEqual(30);
+  // Sanity floor: the analysis window has to fill with tone first, so less means a broken probe.
+  expect(r.pipelineMs.p50).toBeGreaterThan(10);
 });

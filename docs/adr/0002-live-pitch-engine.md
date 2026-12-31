@@ -162,7 +162,7 @@ That result sits at the floor the spec's own parameters allow:
 | Full e2e suite, separate invocations | **7/7** | 22.2 | 22.2–25.1 | up to 30.9 |
 
 - That leaves a margin of two 2.9 ms steps under the gate.
-- Three back-to-back full-suite invocations failed before any test ran: Vite's preview command lock ("Found another Vite preview process"). That is a harness problem, not latency. Pause briefly between local runs, or set `reuseExistingServer`.
+- Three back-to-back full-suite invocations failed before any test ran: Vite's preview command lock ("Found another Vite preview process"). That is a harness problem, not latency. Pause briefly between local runs.
 
 **What pass-through allows.** A voiced frame after silence is shown one hop earlier, unsmoothed. An isolated single voiced frame, one that passes clarity ≥ 0.90, the RMS gate and the octave guard, now shows for one frame (2.9 ms) instead of being suppressed: the next frame's median of [unvoiced, voiced, unvoiced] is unvoiced again. A pitch change inside a voiced run is still smoothed exactly as before.
 

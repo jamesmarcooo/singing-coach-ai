@@ -69,6 +69,7 @@ export async function measurePipelineLatency(
   opts: { trials?: number; toneHz?: number } = {},
 ): Promise<LatencyReport> {
   const { trials = DEFAULT_TRIALS, toneHz = DEFAULT_TONE_HZ } = opts;
+  if (!(trials >= 1)) throw new Error("Latency probe: needs at least 1 trial");
   // Don't take over (or later stop) a session someone else is using.
   if (engine.running) throw new Error("Latency probe: the engine is already running");
 
