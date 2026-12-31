@@ -162,7 +162,13 @@ export function createAudioEngine(): AudioEngine {
       const previousStop = stopping;
       const p = (async () => {
         if (previousStop) await previousStop.catch(noop);
-        if (inFlight) await inFlight.catch(noop);
+        if (session && !session.node) {
+          // The start is still waiting (e.g. on a permission prompt). Don't wait for it:
+          // its generation is stale, so it tears its own session down when it wakes.
+          session = null;
+        } else if (inFlight) {
+          await inFlight.catch(noop);
+        }
         const s = session;
         session = null;
         pitch.reset();

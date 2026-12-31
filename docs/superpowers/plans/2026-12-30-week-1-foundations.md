@@ -456,8 +456,8 @@
 - [x] **Step 3: Run the tests.** Expected: FAIL.
 - [x] **Step 4: Implement** the layout, component, screen and i18n.
 - [x] **Step 5: Run the tests.** `npm test && npm run test:e2e`. Expected: PASS.
-- [ ] **Step 6: Voice-coach review.** Dispatch `voice-coach` on `src/ui/i18n/en.ts` and `LivePitch.tsx` (copy and colours only). Apply its edits. If it changes a string, update the e2e assertions to match `en.ts` by reference (import `en`), not by literal.
-- [ ] **Step 7: Commit.** `git commit -m "Add live pitch line screen with feedback zones and mic error guidance"`
+- [x] **Step 6: Voice-coach review.** Dispatch `voice-coach` on `src/ui/i18n/en.ts` and `LivePitch.tsx` (copy and colours only). Apply its edits. If it changes a string, update the e2e assertions to match `en.ts` by reference (import `en`), not by literal.
+- [x] **Step 7: Commit.** `git commit -m "Add live pitch line screen with feedback zones and mic error guidance"`
 
 ---
 

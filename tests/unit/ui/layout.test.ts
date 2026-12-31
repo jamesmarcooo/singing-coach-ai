@@ -1,6 +1,10 @@
 import { describe, expect, test } from "vitest";
 import type { EngineFrame } from "../../../src/domain/pitch/engine";
-import { layoutPitchLine, type LayoutOpts } from "../../../src/ui/pitch-line/layout";
+import {
+  clampedLatestT,
+  layoutPitchLine,
+  type LayoutOpts,
+} from "../../../src/ui/pitch-line/layout";
 
 const opts: LayoutOpts = {
   now: 20,
@@ -55,5 +59,19 @@ describe("layoutPitchLine", () => {
     const { segments } = layoutPitchLine([frame(9, 57), frame(9.5, null), frame(11, 57)], opts);
     expect(segments).toHaveLength(1);
     expect(segments[0]![0]![0]).toBeCloseTo(100);
+  });
+});
+
+describe("clampedLatestT", () => {
+  test("is the latest t after clamping, so a step-back frame can't overshoot the right edge", () => {
+    const frames = [frame(15, 57), frame(15.1, 57), frame(15.095, 57)];
+    const now = clampedLatestT(frames);
+    expect(now).toBe(15.1);
+    const { segments } = layoutPitchLine(frames, { ...opts, now: now! });
+    for (const [x] of segments.flat()) expect(x).toBeLessThanOrEqual(opts.width);
+  });
+
+  test("is null with no frames", () => {
+    expect(clampedLatestT([])).toBeNull();
   });
 });

@@ -7,6 +7,7 @@ import { noteName } from "../../domain/pitch/notes";
 import { en } from "../i18n/en";
 import { FrameRing } from "../pitch-line/frame-ring";
 import { PitchLine } from "../pitch-line/PitchLine";
+import { readoutView, type LastVoiced } from "../pitch-line/readout";
 
 const DEFAULT_TARGET = 57; // A3
 const TARGET_MIN = 40;
@@ -20,7 +21,7 @@ const ZONE_STYLE: Record<FeedbackZone, { color: string; arrow: string }> = {
   on: { color: "#1e7b34", arrow: "" },
   "close-high": { color: "#a86200", arrow: en.arrowDown },
   "close-low": { color: "#a86200", arrow: en.arrowUp },
-  far: { color: "#3a78c9", arrow: "" },
+  far: { color: "#2f6db5", arrow: "" },
 };
 
 const MIC_MESSAGE: Record<MicErrorKind, string> = {
@@ -30,10 +31,11 @@ const MIC_MESSAGE: Record<MicErrorKind, string> = {
 };
 
 type Status = "idle" | "starting" | "running" | "stopping";
-type Reading = { note: string; zone: FeedbackZone } | null;
+type Reading = { note: string; zone: FeedbackZone; dimmed: boolean } | null;
 
 const sameReading = (a: Reading, b: Reading) =>
-  a === b || (a !== null && b !== null && a.note === b.note && a.zone === b.zone);
+  a === b ||
+  (a !== null && b !== null && a.note === b.note && a.zone === b.zone && a.dimmed === b.dimmed);
 
 export function LivePitch({ engine = audioEngine }: { engine?: AudioEngine }) {
   const [ring] = useState(() => new FrameRing(RING_CAPACITY));
@@ -42,20 +44,30 @@ export function LivePitch({ engine = audioEngine }: { engine?: AudioEngine }) {
   const [target, setTarget] = useState(DEFAULT_TARGET);
   const [reading, setReading] = useState<Reading>(null);
   const startedHere = useRef(false);
+  const lastVoiced = useRef<LastVoiced | null>(null);
 
-  useEffect(() => engine.onFrame((f) => ring.push(f)), [engine, ring]);
+  useEffect(
+    () =>
+      engine.onFrame((f) => {
+        ring.push(f);
+        if (f.voiced && f.midi !== null) lastVoiced.current = { midi: f.midi, t: f.t };
+      }),
+    [engine, ring],
+  );
 
-  // Readout follows the latest frame, sampled once per animation frame.
+  // Readout, sampled once per animation frame. It holds the last reading through brief
+  // unvoiced gaps and shows the listening cue only after a longer silence.
   useEffect(() => {
     let raf = 0;
     const tick = () => {
       raf = requestAnimationFrame(tick);
-      const f = ring.latest();
+      const view = readoutView(ring.latest()?.t ?? null, lastVoiced.current);
       const next: Reading =
-        f && f.voiced && f.midi !== null
+        view.kind === "reading"
           ? {
-              note: noteName(f.midi),
-              zone: feedbackZone((f.midi - target) * 100, TOLERANCE_CENTS, true),
+              note: noteName(view.midi),
+              zone: feedbackZone((view.midi - target) * 100, TOLERANCE_CENTS, true),
+              dimmed: view.dimmed,
             }
           : null;
       setReading((prev) => (sameReading(prev, next) ? prev : next));
@@ -78,6 +90,7 @@ export function LivePitch({ engine = audioEngine }: { engine?: AudioEngine }) {
   async function start() {
     setError(null);
     ring.clear();
+    lastVoiced.current = null;
     setReading(null);
     setStatus("starting");
     startedHere.current = true;
@@ -139,17 +152,17 @@ export function LivePitch({ engine = audioEngine }: { engine?: AudioEngine }) {
 
       <div data-testid="readout">
         {status === "running" && reading && zoneStyle ? (
-          <>
+          <div style={reading.dimmed ? { opacity: 0.6 } : undefined}>
             <strong>{reading.note}</strong>
             <p data-zone={reading.zone} style={zoneCss}>
               {zoneStyle.arrow && <span aria-hidden="true">{zoneStyle.arrow} </span>}
               {en.zone[reading.zone]}
             </p>
-          </>
+          </div>
         ) : status === "idle" ? (
           <p>{en.prompt}</p>
         ) : (
-          <p aria-hidden="true">{en.noReading}</p>
+          <p>{en.noReading}</p>
         )}
       </div>
 

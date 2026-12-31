@@ -50,3 +50,10 @@ export function layoutPitchLine(frames: readonly EngineFrame[], opts: LayoutOpts
 
   return { segments, yOf };
 }
+
+/** The newest frame time after the same non-decreasing clamp; use it as `now`. */
+export function clampedLatestT(frames: readonly EngineFrame[]): number | null {
+  let latest: number | null = null;
+  for (const f of frames) latest = latest === null ? f.t : Math.max(latest, f.t);
+  return latest;
+}

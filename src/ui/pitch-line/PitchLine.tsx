@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
 import { en } from "../i18n/en";
 import type { FrameRing } from "./frame-ring";
-import { layoutPitchLine } from "./layout";
+import { clampedLatestT, layoutPitchLine } from "./layout";
 
 export const HISTORY_SEC = 10;
 /** Semitones shown above and below the target. */
@@ -41,9 +41,8 @@ export function PitchLine({ ring, targetMidi }: Props) {
 
       const target = targetRef.current;
       const frames = ring.toArray();
-      const latest = frames[frames.length - 1];
       const { segments, yOf } = layoutPitchLine(frames, {
-        now: latest?.t ?? 0,
+        now: clampedLatestT(frames) ?? 0,
         historySec: HISTORY_SEC,
         width,
         height,

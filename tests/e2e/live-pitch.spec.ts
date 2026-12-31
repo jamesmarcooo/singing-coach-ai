@@ -45,14 +45,33 @@ test("live line follows the voice", async ({ page }) => {
   await expect(zone(page)).toHaveAttribute("data-zone", "far");
   await expect(zone(page)).toContainText(en.zone.far);
 
-  const pixelSum = await page.locator("canvas").evaluate((el) => {
+  // Count only pixels in the pitch line's colour (#334155, opaque). The target lane and
+  // its centre line are translucent grey, so they don't count.
+  const line = await page.locator("canvas").evaluate((el) => {
     const canvas = el as HTMLCanvasElement;
-    const data = canvas.getContext("2d")!.getImageData(0, 0, canvas.width, canvas.height).data;
-    let sum = 0;
-    for (let i = 0; i < data.length; i++) sum += data[i]!;
-    return sum;
+    const { width, height } = canvas;
+    const data = canvas.getContext("2d")!.getImageData(0, 0, width, height).data;
+    const near = (v: number, want: number) => Math.abs(v - want) <= 12;
+    let count = 0;
+    let ySum = 0;
+    for (let i = 0; i < data.length; i += 4) {
+      if (
+        near(data[i]!, 51) &&
+        near(data[i + 1]!, 65) &&
+        near(data[i + 2]!, 85) &&
+        data[i + 3]! >= 220
+      ) {
+        count++;
+        ySum += Math.floor(i / 4 / width);
+      }
+    }
+    return { count, meanY: count ? ySum / count / height : null };
   });
-  expect(pixelSum).toBeGreaterThan(0);
+  test.info().annotations.push({ type: "pitch-line", description: JSON.stringify(line) });
+  expect(line.count).toBeGreaterThan(0);
+  // Target is G#3 (56); the view is 49–63, so MIDI 57.31 sits at y = 1 − 8.31/14 ≈ 0.406.
+  expect(line.meanY).not.toBeNull();
+  expect(Math.abs(line.meanY! - (1 - (57.31 - 49) / 14))).toBeLessThanOrEqual(0.05);
 
   await page.getByRole("button", { name: en.stop }).click();
   await expect(startButton(page)).toBeEnabled();
@@ -98,6 +117,18 @@ test.describe("mic errors show guidance", () => {
     await expect(page.getByText(en.micUnknown)).toBeVisible();
     await expect(startButton(page)).toBeEnabled();
   });
+});
+
+test("Stop during a pending permission prompt re-enables Start at once", async ({ page }) => {
+  await page.addInitScript(() => {
+    // A permission prompt the learner never answers.
+    navigator.mediaDevices.getUserMedia = () => new Promise<MediaStream>(() => {});
+  });
+  await page.goto("/");
+  await startButton(page).click();
+  await page.getByRole("button", { name: en.stop }).click();
+  await expect(startButton(page)).toBeEnabled({ timeout: 1000 });
+  await expect(page.getByRole("alert")).toHaveCount(0);
 });
 
 test("no red in feedback", async ({ page }) => {
