@@ -187,6 +187,39 @@ describe("judgeSustain", () => {
     expect(r.windowSdCents).toBeLessThan(59);
   });
 
+  test("a blip before the singer starts doesn't use up the onset trim", () => {
+    // 30 ms blip, 0.47 s of silence, then a 0.2 s scoop from −3 semitones into a steady hold.
+    const scoop = frames(0.8, 0.2, (i) => target - 3 * (1 - (i * HOP_SEC) / 0.2), -5);
+    const blip = held(0.3, 0.03, target - 3, 0, -5);
+    const f = [...blip, ...unvoiced(0.33, 0.47), ...scoop, ...held(1, 2, target)];
+    const r = judgeSustain(f, "s1", target, 0);
+    expect(r.meanRmsDb).toBeCloseTo(-20, 1);
+    expect(r.windowSdCents).toBeLessThan(5);
+  });
+
+  test("with no voiced stretch of 50 ms there are no window signals", () => {
+    const blips = [0.3, 1, 2].flatMap((t) => [
+      ...held(t, 0.04, target),
+      ...unvoiced(t + 0.04, 0.3),
+    ]);
+    const r = judgeSustain(blips, "s1", target, 0);
+    expect(r.meanRmsDb).toBeNull();
+    expect(r.windowSdCents).toBeNull();
+  });
+
+  test("σ drops the largest 5% of deviations: a brief excursion vanishes, a long one doesn't", () => {
+    const excursion = (seconds: number) => {
+      const f = [
+        ...held(0.3, 1.2, target),
+        ...held(1.5, seconds, target + 12),
+        ...held(1.5 + seconds, 1.2 - seconds, target),
+      ];
+      return judgeSustain(f, "s1", target, 0).windowSdCents!;
+    };
+    expect(excursion(0.1)).toBeCloseTo(0, 5);
+    expect(excursion(0.3)).toBeGreaterThan(300);
+  });
+
   test("σ needs 0.3 s of voiced frames after the trim; rms needs any", () => {
     const short = judgeSustain(held(0.3, 0.45, target), "s1", target, 0);
     expect(short.meanRmsDb).toBeCloseTo(-20, 5);

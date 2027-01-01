@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { PitchAnalyzer } from "../../../src/audio/pitch-core";
+import { PitchAnalyzer, type PitchFrame } from "../../../src/audio/pitch-core";
 import { midiToHz } from "../../../src/domain/pitch/notes";
 import { createPitchEngine, type EngineFrame } from "../../../src/domain/pitch/engine";
 import { judgeSustain, type SustainResult } from "../../../src/domain/range/stable";
@@ -155,5 +155,58 @@ describe("H5 end to end: audio → analyser → engine → judgeSustain → stra
     expect(
       flag(judge(synth("vowel-a", constant(midiToHz(TARGET)), 2.5, SAMPLE_RATE, LOUDER))),
     ).toBe(false);
+  });
+});
+
+describe("H5 on a loud note: pitch frames → engine → judgeSustain → strainFlag", () => {
+  const TARGET = 60;
+  const HOP_SEC = 128 / 48000;
+  const LOUD_DB = -20;
+
+  /** A 2.5 s loud sustain; `midiAt(i, n)` is what the analyser read in frame i of n. */
+  function judgeLoud(midiAt: (i: number, n: number) => number) {
+    const engine = createPitchEngine();
+    const n = Math.round(2.5 / HOP_SEC);
+    const frames = Array.from({ length: n }, (_, i) => {
+      const t = 0.3 + i * HOP_SEC;
+      const f: PitchFrame = {
+        t,
+        emittedAt: t,
+        hz: midiToHz(midiAt(i, n)),
+        clarity: 0.95,
+        rms: LOUD_DB,
+      };
+      return engine.push(f);
+    });
+    return judgeSustain(frames, "s", TARGET, 0);
+  }
+
+  const flag = (r: ReturnType<typeof judgeLoud>) =>
+    strainFlag(r, {
+      phase: "up",
+      phaseExtremeMidi: TARGET,
+      sessionMedianRmsDb: LOUD_DB - 8,
+      consecutiveFailsAtNote: r.success ? 0 : 1,
+    });
+
+  test.each([
+    ["an 8-frame octave slip", 12, 8],
+    ["a 7-frame slip of a fifth", 7, 7],
+  ])("%s late in a steady note is not strain", (_, semitones, count) => {
+    const r = judgeLoud((i) => (i >= 700 && i < 700 + count ? TARGET + semitones : TARGET));
+    expect(r.success).toBe(true);
+    expect(flag(r)).toBe(false);
+  });
+
+  test("a 3-semitone droop over the last 200 ms is not strain", () => {
+    const droop = Math.round(0.2 / HOP_SEC);
+    const r = judgeLoud((i, n) => TARGET - 3 * Math.max(0, (i - (n - droop)) / droop));
+    expect(r.success).toBe(true);
+    expect(flag(r)).toBe(false);
+  });
+
+  test("a ±80¢ wobble at 5.5 Hz still is", () => {
+    const r = judgeLoud((i) => TARGET + 0.8 * Math.sin(2 * Math.PI * 5.5 * i * HOP_SEC));
+    expect(flag(r)).toBe(true);
   });
 });

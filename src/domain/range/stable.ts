@@ -33,7 +33,7 @@ export type SustainResult = {
   sdCents: number | null;
   /** Mean rms (dB) of the window's voiced frames after the onset trim. */
   meanRmsDb: number | null;
-  /** σ in cents of those same frames about their median; null under 0.3 s of them. */
+  /** σ in cents of those frames about their median, outliers trimmed; null under 0.3 s of them. */
   windowSdCents: number | null;
   strained: boolean;
 };
@@ -53,8 +53,15 @@ const DEFAULT_HOLD_SEC = 1.5;
 const DEFAULT_MAX_SD_CENTS = 30;
 /** Not octave-folded: the range test needs the real octave. */
 const DEFAULT_TARGET_TOL_CENTS = 100;
-/** Left out of the window-level signals, counted from the first voiced frame: the scoop in. */
+/** Left out of the window-level signals, counted from the onset: the scoop in. */
 const ONSET_TRIM_SEC = 0.2;
+/** The onset is the start of the first voiced stretch this long; shorter blips are ignored. */
+const ONSET_MIN_STRETCH_SEC = 0.05;
+/**
+ * Share of the largest squared deviations left out of the window σ, so that a brief octave misread
+ * or a release droop doesn't read as unsteadiness.
+ */
+const OUTLIER_SHARE = 0.05;
 const MIN_WINDOW_SD_SEC = 0.3;
 
 /** A stable run as frame indices [start, end] (inclusive) into the input array. */
@@ -273,12 +280,25 @@ export function stableNotes(
   return segments(frames, minSec, tolCents).map((seg) => toNote(frames, seg, runId));
 }
 
+/** Start time of the first voiced stretch lasting ≥ ONSET_MIN_STRETCH_SEC; Infinity if none. */
+function onsetTime(frames: readonly EngineFrame[]): number {
+  let start: number | null = null;
+  for (const f of frames) {
+    if (f.midi === null) {
+      start = null;
+      continue;
+    }
+    start ??= f.t;
+    if (f.t - start >= ONSET_MIN_STRETCH_SEC) return start;
+  }
+  return Infinity;
+}
+
 /** The strain signals over every voiced frame of the window, the onset trimmed off. */
 function windowSignals(
   frames: readonly EngineFrame[],
 ): Pick<SustainResult, "meanRmsDb" | "windowSdCents"> {
-  const onset = frames.find((f) => f.midi !== null);
-  const from = onset === undefined ? Infinity : onset.t + ONSET_TRIM_SEC;
+  const from = onsetTime(frames) + ONSET_TRIM_SEC;
   const midis: number[] = [];
   let rmsSum = 0;
   let voicedSec = 0;
@@ -299,9 +319,11 @@ function windowSignals(
   if (voicedSec < MIN_WINDOW_SD_SEC) return { meanRmsDb, windowSdCents: null };
   midis.sort((a, b) => a - b);
   const median = midis[(midis.length - 1) >> 1]!;
-  let sq = 0;
-  for (const midi of midis) sq += (midi - median) ** 2;
-  return { meanRmsDb, windowSdCents: Math.sqrt(sq / midis.length) * 100 };
+  const squares = midis.map((midi) => (midi - median) ** 2).sort((a, b) => a - b);
+  const kept = squares.length - Math.floor(OUTLIER_SHARE * squares.length);
+  let sum = 0;
+  for (let i = 0; i < kept; i++) sum += squares[i]!;
+  return { meanRmsDb, windowSdCents: Math.sqrt(sum / kept) * 100 };
 }
 
 /**
@@ -311,8 +333,10 @@ function windowSignals(
  * note they are 0 / null.
  *
  * meanRmsDb and windowSdCents (the strain signals) cover all the window's voiced frames from 200 ms
- * after the first one, whether or not there is a stable note. meanRmsDb is null if none remain;
- * windowSdCents (population σ about their median) is null if they add up to less than 0.3 s.
+ * after the onset (the start of the first voiced stretch of ≥ 50 ms), whether or not there is a
+ * stable note. meanRmsDb is null if none remain. windowSdCents is the root mean square deviation
+ * from their median with the largest 5% of squared deviations dropped; it is null if the frames add
+ * up to less than 0.3 s.
  */
 export function judgeSustain(
   frames: readonly EngineFrame[],
