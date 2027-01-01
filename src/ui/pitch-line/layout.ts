@@ -91,3 +91,37 @@ export function viewRange(
   }
   return { midiLow, midiHigh };
 }
+
+/** How far back the lane looks to find the octave the learner is singing in, in seconds. */
+const LANE_VOICE_SEC = 1;
+
+/** Reused by laneCentre, which runs on every animation frame. */
+let laneScratch = new Float64Array(512);
+
+/**
+ * The midi note to draw the target lane on. With `octaveFold` it is the target moved to the octave
+ * nearest the median voiced pitch of the last second (the target itself if there is none), so the
+ * band follows the octave the learner is singing in. Without it, always the target.
+ */
+export function laneCentre(
+  targetMidi: number,
+  frames: readonly EngineFrame[],
+  now: number,
+  octaveFold: boolean,
+): number {
+  if (!octaveFold) return targetMidi;
+  let n = 0;
+  for (const f of frames) {
+    if (!f.voiced || f.midi === null || f.t > now || f.t <= now - LANE_VOICE_SEC) continue;
+    if (n === laneScratch.length) {
+      const grown = new Float64Array(n * 2);
+      grown.set(laneScratch);
+      laneScratch = grown;
+    }
+    laneScratch[n++] = f.midi;
+  }
+  if (n === 0) return targetMidi;
+  const sorted = laneScratch.subarray(0, n).sort();
+  const median = (sorted[(n - 1) >> 1]! + sorted[n >> 1]!) / 2;
+  return targetMidi + 12 * Math.round((median - targetMidi) / 12);
+}

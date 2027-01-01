@@ -186,7 +186,7 @@ export function LivePitch({ engine = audioEngine }: { engine?: AudioEngine }) {
         </button>
       </div>
 
-      <PitchLine ring={ring} targetMidi={target} />
+      <PitchLine ring={ring} targetMidi={target} tolCents={TOLERANCE_CENTS} octaveFold />
 
       <div data-testid="readout">
         {status === "running" && reading && zoneStyle ? (

@@ -80,6 +80,52 @@ test("live line follows the voice", async ({ page }) => {
   await expect(startButton(page)).toBeEnabled();
 });
 
+test("the target lane is drawn in the singer's octave", async ({ page }) => {
+  await skipFirstRun(page);
+  const lower = page.getByRole("button", { name: en.lowerTarget });
+  for (let i = 0; i < 12; i++) await lower.click(); // 57 → 45 (A2)
+  await expect(page.getByTestId("target")).toContainText("A2");
+  await startButton(page).click();
+  await expect(page.getByTestId("readout")).toContainText("A3", { timeout: 3000 });
+  await page.waitForTimeout(1200); // A full second of voice for the lane's median.
+
+  const y = await page.locator("canvas").evaluate((el) => {
+    const canvas = el as HTMLCanvasElement;
+    const { width, height } = canvas;
+    const data = canvas.getContext("2d")!.getImageData(0, 0, width, height).data;
+    const near = (v: number, want: number) => Math.abs(v - want) <= 12;
+    // The leftmost column is older than the recording, so only the lane is painted there.
+    const rows: number[] = [];
+    for (let row = 0; row < height; row++) if (data[row * width * 4 + 3]! > 0) rows.push(row);
+    let count = 0;
+    let ySum = 0;
+    for (let i = 0; i < data.length; i += 4) {
+      if (
+        near(data[i]!, 51) &&
+        near(data[i + 1]!, 65) &&
+        near(data[i + 2]!, 85) &&
+        data[i + 3]! >= 220
+      ) {
+        count++;
+        ySum += Math.floor(i / 4 / width) + 0.5;
+      }
+    }
+    return {
+      height,
+      band: rows.length ? { top: rows[0]!, bottom: rows[rows.length - 1]! + 1 } : null,
+      line: count ? ySum / count : null,
+    };
+  });
+  test.info().annotations.push({ type: "lane", description: JSON.stringify(y) });
+  expect(y.band).not.toBeNull();
+  expect(y.line).not.toBeNull();
+  // The tone is MIDI 57.31, not 57, so the band is checked against A3's y and the line need only
+  // lie inside it. The view is 50–64 (the lane ±7), which puts MIDI 57 at half height.
+  expect(Math.abs((y.band!.top + y.band!.bottom) / 2 - y.height / 2)).toBeLessThanOrEqual(2);
+  expect(y.line!).toBeGreaterThanOrEqual(y.band!.top);
+  expect(y.line!).toBeLessThanOrEqual(y.band!.bottom);
+});
+
 test("target note is clamped to MIDI 40–76", async ({ page }) => {
   await skipFirstRun(page);
   const lower = page.getByRole("button", { name: en.lowerTarget });
