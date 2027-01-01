@@ -1,7 +1,7 @@
 # ADR-0002: Live pitch engine (as built in Week 1)
 
 - **Status:** Accepted
-- **Date:** 2026-12-31 (amended 2026-12-31: D9, F-2, review fixes, D10, D11, D12, D13)
+- **Date:** 2026-12-31 (amended 2026-12-31: D9, F-2, review fixes, D10, D11, D12, D13; 2027-01-01: latency evidence and rulings, Week 3 track A and the Week 3C DB-worker spike)
 - **Spec:** §6.1 (live engine parameters), §10.2 (latency budget), §10.5 (no allocation in the hot path), §11.1 (latency gate), §11.2 (accuracy validation)
 
 ## Context
@@ -506,4 +506,78 @@ If the worker's start-up (wasm, OPFS, migrations) or steady chatter is the cause
 
 ### DB-worker latency spike, Week 3C (2027-01-01)
 
-(results to follow)
+This is the follow-up the track A ruling required before Week 3 closes. A `developer` spike with `qa` measuring; the spike code was an uncommitted patch in a detached worktree, and the branch is untouched.
+
+**Setup.**
+- Code: `feat/week-3-range-test` at 182d159 (the track A block was at b861e63). Built preview, served by `vite preview`.
+- 4-core cloud container, 15 GiB, load average about 0.1 before and after. Headless Chromium 159.0.8154.112, 44.1 kHz, `baseLatency` 10 ms. 10:56–11:05 UTC.
+- Runner: a fresh browser and context per run (empty OPFS), `goto /?debug=1&dbspike=X`, then `window.__scai.measureLatency()` straight away, as the latency spec does. 8 s between runs. Probe and gate unchanged.
+- **Interleaved:** 5 rounds × 5 conditions = 25 runs; the start condition rotates each round (1: A0 a b c d; 2: a b c d A0; 3: b c d A0 a; 4: c d A0 a b; 5: d A0 a b c).
+- One build; conditions chosen by a debug-only flag, one change each:
+  - **A0:** as committed (control);
+  - **a:** the worker starts at page load, but `RepoProvider` never hands the repo down (the screen stays on "Opening your saved data…");
+  - **b:** `getAppDb()` returns a stub `Repo` (fresh-database answers, writes reject): no worker, wasm, OPFS, migrations or lazy repo chunk;
+  - **c:** the DB open waits for `requestAnimationFrame` then `requestIdleCallback`;
+  - **d:** as A0, plus range-sized writes while the probe runs: `sessions.start`, `range.saveCompleted` (20 sustain attempts built with `sustainRecord` / `saveAttempts`, 10 note events, voice-model and profile writes), `sessions.end`, then 1 s sleep; 12 cycles per run, 60 in total, 48 / 53 / 88 ms (min / median / max), no errors.
+- Harness check: after reverting the patch, the committed spec (`--project latency --no-deps --trace off`) ran 3 times: p95 25.08 ×3, no trial above 25.08.
+
+**Results.** "Slow" is a trial ≥ 27.98 ms. Gate: nearest-rank p95 of 20 trials ≤ 30 ms.
+
+| Condition | p95 per run, rounds 1–5 (ms) | Gate fails | Slow trials | Slow trials (round, trial, ms) | Trial 1 slow | Median p50 | Mean trial | Max |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| A0 control | 25.08 ×5 | 0/5 | 1/100 | (5, 9, 27.98) | 0/5 | 22.18 | 22.79 | 27.98 |
+| a worker, no repo UI | 25.08 ×5 | 0/5 | 1/100 | (3, 2, 30.88) | 0/5 | 22.18 | 22.64 | 30.88 |
+| b stub repo, no worker | 25.08 ×5 | 0/5 | 1/100 | (1, 16, 27.98) | 0/5 | 22.18 | 22.87 | 27.98 |
+| c deferred open | 25.08 ×5 | 0/5 | 0/100 | none | 0/5 | 22.18 | 22.56 | 25.08 |
+| d writes during probe | 25.08 ×5 | 0/5 | 1/100 | (4, 1, 27.98) | 1/5 | 22.18 | 22.67 | 27.98 |
+
+Render p95 was 0.5–0.7 ms in every run. The DB was ready 257–321 ms after navigation; the probe started at 50–64 ms.
+
+`pipelineTrialsMs` per run, rounded to whole ms on the 2.9 ms steps (19 = 19.27, 22 = 22.18, 25 = 25.08, 28 = 27.98, 31 = 30.88). Full values are in the spike's `spike-raw.json` (scratch, not committed).
+
+```
+A0 r1  25,25,25,22,25,22,19,22,22,22,22,25,25,19,22,22,25,22,19,22
+A0 r2  25,22,22,22,22,22,19,25,22,25,22,22,22,19,25,22,22,22,19,22
+A0 r3  25,25,22,22,22,22,19,25,25,22,22,22,22,19,22,22,22,22,19,22
+A0 r4  22,22,25,25,19,22,25,22,25,22,22,19,22,22,25,22,25,25,19,25
+A0 r5  25,25,25,22,22,25,19,22,28,22,25,25,25,19,25,25,25,25,19,22
+a  r1  25,25,22,25,22,22,19,22,22,22,22,19,19,22,22,22,22,22,25,19
+a  r2  25,25,22,22,25,22,19,25,25,25,25,25,22,19,22,22,22,25,19,25
+a  r3  25,31,25,22,25,22,19,22,22,22,25,25,25,19,22,22,25,22,19,22
+a  r4  25,25,25,22,22,22,19,25,22,22,22,22,22,19,22,22,22,22,19,22
+a  r5  25,22,22,22,22,22,19,25,22,22,22,25,22,19,22,22,22,25,19,22
+b  r1  25,25,22,22,22,22,19,25,22,22,22,22,19,22,22,28,25,22,22,19
+b  r2  22,22,22,25,25,22,19,22,25,22,25,25,22,19,25,22,22,22,22,19
+b  r3  25,25,25,22,22,22,19,22,25,25,25,22,25,19,25,22,25,22,19,22
+b  r4  25,25,22,25,25,25,19,22,22,22,25,25,22,19,25,22,22,22,19,22
+b  r5  25,22,25,25,22,25,19,22,25,22,22,25,22,19,25,25,25,22,19,25
+c  r1  22,25,22,25,19,22,22,25,25,22,25,19,22,25,25,22,22,22,19,22
+c  r2  22,22,25,22,19,22,22,22,22,22,22,19,22,22,25,25,22,22,19,25
+c  r3  25,25,22,22,22,22,19,22,22,22,22,22,25,19,25,22,25,22,19,22
+c  r4  22,25,25,25,19,22,22,22,22,22,25,19,25,22,25,25,25,22,19,22
+c  r5  22,25,22,25,19,22,22,22,22,25,22,19,22,22,22,22,25,22,19,22
+d  r1  22,25,25,22,22,22,19,22,25,22,22,22,22,19,22,25,25,22,19,22
+d  r2  25,22,22,22,22,22,19,25,25,22,25,22,25,19,22,22,25,22,19,25
+d  r3  22,22,22,22,19,22,22,22,25,22,22,19,22,22,22,25,22,25,19,22
+d  r4  28,25,25,25,22,22,19,25,22,25,22,22,22,19,25,22,22,22,22,19
+d  r5  25,25,25,25,25,22,19,22,22,25,25,25,22,19,22,22,22,22,25,19
+```
+
+**Caveats.**
+- **Different commit and machine state.** The track A block (26/100 slow with the worker) was at b861e63, late in a loaded session. This spike ran at 182d159 on an idle container and didn't reproduce the slow state even in the control. So it can't say whether the DB path makes things worse *under contention*.
+- **c is a weak change.** The page is idle so early that deferring moved the open only from about 45 ms to about 90 ms after navigation (ready at about 280 ms either way).
+- **The UI is small.** At `/?debug=1` on a fresh profile the app redirects to Welcome, so a and b say nothing about render cost on Home with data or on the range test screen.
+- **d barely overlaps onsets.** Writes took about 5% of the probe time, so only a few trials can have coincided with one. It shows that occasional writes don't move the gate, not that a write landing on an onset is free. The range test itself saves once, after all the singing.
+- **Container, not target.** This attributes; it doesn't prove margin on the owner's machine (track A protocol).
+
+**Ruling.**
+- **The gate is not at risk from the DB path on this evidence.** All 25 runs pass at p95 25.08, about 5 ms under the gate, and no condition differs from the control: 0–1 slow trials in 100 each, and the same median and mean within 0.3 ms. Worker start-up, repo UI, deferral and range-sized writes show no measurable pipeline cost.
+- **The track A slow block stays unattributed.** The likeliest cause is machine state, not the DB worker, but that is unproven. The track A ruling's "the slow trials track the DB worker" is downgraded to "not reproduced; not attributed".
+- **No fix and no decision change.** Nothing here supports deferring the DB open or changing renders, so none is made. The limit stays at 30 ms, with 20 trials, nearest-rank p95, the same probe, no retries and no warm-up trial (D11, D12).
+- **Week 3 close-out:** this closes the track A follow-up. Nothing else about the close-out changes. It still needs the branch-head evidence (final review I-1): one D12 run of `npm run test:e2e` with the latency spec solo and last, with its p95 and `pipelineTrialsMs` in the PR. If that run fails, report it as it is, without re-running it to green. Then apply the track A procedure: an interleaved A/B against main, and the owner decides at parity.
+
+**Open (none blocks Week 3):**
+- **Margin on the target:** a latency run on the owner's machine, or on CI once GitHub Actions is available. Until then the margin is unproven.
+- **Contention variant:** the same A0/b pairs under a controlled CPU load, or straight after the full e2e suite. Run it first if the margin rule triggers again (3 of 5 solo runs at ≥ 27.98), before any fix.
+- **Overlapping writes:** a d variant whose writes cover most trials (back-to-back saves, or saves timed to onsets). Needed before any feature writes to the DB *while* live feedback runs (Week 4 exercises saving per item, Week 7 songs). The range test doesn't.
+- **Render cost with data:** repeat a and b on Home with a range result and on the range test screen. Slow-device DB start-up that overlaps early trials is covered by the owner's-machine run.

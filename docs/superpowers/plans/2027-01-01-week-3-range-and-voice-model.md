@@ -550,7 +550,7 @@ Where these notes and the task text above disagree, the notes record what was de
 
 ### Follow-ups
 
-- **Latency spike (before Week 3 closes, per the ADR-0002 ruling):** A/B with the DB worker on but the waiting screens not drawn; the screens from an in-memory `Repo`; and DB start deferred past first paint.
+- **Latency spike (before Week 3 closes, per the ADR-0002 ruling; done in Week 3C, see the Tasks 6–8 follow-ups):** A/B with the DB worker on but the waiting screens not drawn; the screens from an in-memory `Repo`; and DB start deferred past first paint.
 - **Lane:** octave hysteresis near ±6 semitones (the lane and the per-frame readout can disagree there); a plain note beside the Target label that any octave counts (copy for `voice-coach`).
 - `.claude/agents/voice-coach.md` still lists `src/ui/i18n/**`; it should be `src/i18n/**` (owner: agent config).
 - Warm-up `dbFailed` after joining a session leaves the mic on; no automated banned-word test over `en`.
@@ -613,22 +613,22 @@ Where these notes and the task text above disagree, the notes record what was de
 ### Follow-ups
 
 - **r-3: a silent or first-guess re-check hides an earlier good range.** `range.latest()` returns the newest completed test, so one shy re-check makes the range card disappear from Home and the result screen (the earlier rows are kept, and the voice model is untouched because silent attempts give no events). **This must land before anything reads `range.latest()` to fit songs or exercises** (Week 4 exercises, the Week 6 recommender, reference-tone octaves). Options: a `latestWithRange()`, or show the latest measured range with the newer attempt noted (needs a `voice-coach` ruling).
-- **M-4: a silent speaking probe writes 50 to `profile.speaking_midi`** when there was no earlier value, so a made-up value looks measured. `#/range` isn't behind `FirstRunGate` (m-7), which makes it reachable. **Settle it before anything treats `speaking_midi` as measured.** It needs a Task 5 interface change (an optional `SaveRangeInput.speakingMidi`, or a "measured" flag).
+- **M-4: a silent speaking probe writes 50 to `profile.speaking_midi`** when there was no earlier value, so a made-up value looks measured. Reaching `#/range` before the first run made this easier (m-7, closed by the fix wave); a missing profile value can still arise otherwise. **Settle it before anything treats `speaking_midi` as measured.** It needs a Task 5 interface change (an optional `SaveRangeInput.speakingMidi`, or a "measured" flag).
 - **M-3: no retry after a failed `saveCompleted`.** Nothing partial is written (one transaction), as in Baseline, but the learner has to redo a 5-minute test. Fold in N-2 and final-review m-3: after `endFailed` the `dbError` copy ("…Reload to try again") doesn't describe a save that worked, a reload won't make the result visible, and both storage-error screens have no Home link.
 - **End reasons:** store `endedBy` per phase (a migration plus `saveCompleted` / `latest()` changes), then show them in Advanced with the `voice-coach` wording "You chose to stop here" / "We eased off here", never "failed" or "strain".
 - **Practice hold:** add the unscored hold at `speakingMidi` if real sessions show the first sustain failing noticeably more often than the second.
 - **Watch: `speakingMidi` clamp 40–60.** 60 (C4) is high for a male speaking voice, so a probe octave error could start the ladder at C4. The two-miss stop keeps it safe. If qa's accuracy runs show probe octave errors, consider 40–57 or an absolute sustain ceiling at 72.
-- **Final-review minors (open):**
-  - m-1: a quick double tap on "That's enough" ends two phases (debounce about 500 ms, or tie each tap to its phase; ask `voice-coach` whether two taps should mean "stop everything");
-  - m-2: "That's enough" during a siren leaves its frame collector subscribed until the window's end (bounded; call `stop()` as the sustain path does);
-  - m-3: folded into M-3 above;
-  - m-4: an engine stop without an error leaves the test on screen with a dead "That's enough";
-  - m-5: the `&fast=1` line in `CLAUDE.md` doesn't list the range-test timings (ruling 2);
-  - m-6: `src/debug/fake-singer.ts` ships in the production bundle (inert; a dynamic import only if it keeps "installed before the first render");
-  - m-7: `#/range` and `#/range/result` aren't behind `FirstRunGate`;
-  - m-8: the banned-word test misses hyphenated forms ("tone-deaf");
-  - m-9: coverage gaps: reload with seeded `note_stats`, octave-low answers through the screen, an e2e tenor run, the m-1 debounce, Skip warm-up on `#/warmup/range`.
+- **Final-review minors.** The fix wave closes m-1, m-2, m-5, m-7 and m-8 (marked done below, pending the controller's confirmation). m-3, m-4, m-6 and m-9 stay open.
+  - m-1 (done, pending confirmation): a quick double tap on "That's enough" ends two phases (debounce about 500 ms, or tie each tap to its phase; ask `voice-coach` whether two taps should mean "stop everything");
+  - m-2 (done, pending confirmation): "That's enough" during a siren leaves its frame collector subscribed until the window's end (bounded; call `stop()` as the sustain path does);
+  - m-3 (open): folded into M-3 above;
+  - m-4 (open): an engine stop without an error leaves the test on screen with a dead "That's enough";
+  - m-5 (done, pending confirmation): the `&fast=1` line in `CLAUDE.md` doesn't list the range-test timings (ruling 2);
+  - m-6 (open): `src/debug/fake-singer.ts` ships in the production bundle (inert; a dynamic import only if it keeps "installed before the first render");
+  - m-7 (done, pending confirmation): `#/range` and `#/range/result` aren't behind `FirstRunGate`;
+  - m-8 (done, pending confirmation): the banned-word test misses hyphenated forms ("tone-deaf");
+  - m-9 (open): coverage gaps: reload with seeded `note_stats`, octave-low answers through the screen, an e2e tenor run, the m-1 debounce, Skip warm-up on `#/warmup/range`.
 - **Task 8 minors (open):** r-2, no one-note form for "The notes you reached" (Advanced only); r-4, strip labels are small at 360 px; only the full-range ends are labelled on the strip, not the comfortable ends; heat opacity (unmeasured keys look stronger, no legend) is redesigned with heat in the progress view; `rangeStripLabel` could describe the ranges for screen readers (optional).
 - **Task 6 minors (open, test and debug only):** the `rest` assertion in `tests/e2e/fake-singer.spec.ts` can't fail (cue a long sustain before `rest`); nothing tests replacing a cue in progress or stop-then-start; a cue made while a start is in flight is accepted before the worklet is connected (moot today: RangeTest cues only after the engine runs).
 - **Evidence at the branch head (final review I-1):** the full suite, the accuracy matrix and the latency gate must be run at the head and quoted in the PR before the Week-3 exit criteria "J2 works end to end" and "Week 1 and Week 2 gates still pass" are ticked.
-- **DB-worker latency spike:** see ADR-0002 Evidence, "DB-worker latency spike, Week 3C".
+- **DB-worker latency spike: done** (the track A follow-up). 25 interleaved runs at 182d159 passed the gate 25/25, and no part of the DB path differed from the control. No fix; the limit stays at 30 ms. Still open: a run on the owner's machine or CI, a contention variant, writes that overlap more trials, and render cost on screens with data. See ADR-0002 Evidence, "DB-worker latency spike, Week 3C".
