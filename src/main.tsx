@@ -6,7 +6,6 @@ import { createToneGenerator } from "./audio/tone";
 import { getAppDb } from "./db/db-instance";
 import { isDebugMode } from "./debug";
 import { App } from "./ui/App";
-import { appMicSettings } from "./ui/mic-settings";
 import "./ui/styles.css";
 
 if (isDebugMode()) {
@@ -14,7 +13,6 @@ if (isDebugMode()) {
     engine: audioEngine,
     measureLatency: () => measurePipelineLatency(audioEngine),
     tone: createToneGenerator(audioEngine),
-    settings: appMicSettings,
   };
   // A failed open is reported on screen by RepoProvider.
   getAppDb().then(

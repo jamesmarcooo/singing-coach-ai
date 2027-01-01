@@ -4,7 +4,7 @@ import { audioEngine } from "../../audio/engine-instance";
 import { MicError, StartCancelledError, type MicErrorKind } from "../../audio/types";
 import { en } from "../i18n/en";
 import { levelPercent } from "../level-meter";
-import type { MicSettingsStore } from "../mic-settings";
+import type { Repo } from "../../db/repo";
 
 /** Spec M1: noise floor window and the noisy-room threshold. */
 const QUIET_MS = 2000;
@@ -41,7 +41,7 @@ export function MicCheck({
   settings,
   engine = audioEngine,
 }: {
-  settings: MicSettingsStore;
+  settings: Pick<Repo["settings"], "get" | "set">;
   engine?: AudioEngine;
 }) {
   const [phase, setPhase] = useState<Phase>("idle");
@@ -56,6 +56,8 @@ export function MicCheck({
   const phaseRef = useRef<Phase>("idle");
   /** The saved device id, read on mount so Start can open the mic inside the click. */
   const savedId = useRef<string | undefined>(undefined);
+  /** Start waits for that read (a few ms), so a quick click can't miss the saved mic. */
+  const [savedRead, setSavedRead] = useState(false);
   /** True while this screen stops the engine to switch devices (not a loss). */
   const switching = useRef(false);
   const startedHere = useRef(false);
@@ -84,9 +86,14 @@ export function MicCheck({
     let live = true;
     settings.get("micDeviceId").then(
       (id) => {
-        if (live) savedId.current = id;
+        if (!live) return;
+        savedId.current = id;
+        setSavedRead(true);
       },
-      () => {},
+      () => {
+        // Nothing saved can be read: Start opens the default mic.
+        if (live) setSavedRead(true);
+      },
     );
     return () => {
       live = false;
@@ -333,7 +340,7 @@ export function MicCheck({
       {(phase === "idle" || phase === "starting") && (
         <button
           type="button"
-          disabled={phase === "starting"}
+          disabled={phase === "starting" || !savedRead}
           onClick={() => void openAndListen(savedId.current, true)}
         >
           {error ? en.tryAgain : en.micCheckStart}
