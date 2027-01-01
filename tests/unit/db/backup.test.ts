@@ -1,5 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { MIGRATIONS } from "../../../src/db/migrate";
+import { Kysely } from "kysely";
+import { WorkerSqliteDialect } from "../../../src/db/kysely-dialect";
+import { migrate, MIGRATIONS } from "../../../src/db/migrate";
+import type { DB } from "../../../src/db/schema";
 import { BackupError, createSqliteRepo, type Repo } from "../../../src/db/repo";
 import { createNodeSqliteClient, type NodeSqliteClient } from "../../support/node-sqlite-client";
 
@@ -88,14 +91,31 @@ describe("importBackup validation", () => {
 });
 
 describe("importBackup", () => {
-  // Only v1 exists, so nothing is upgraded yet: the real v1→v2 upgrade test lands with migration v2.
-  it("accepts own export and upgrades older backups", async () => {
+  it("accepts own export", async () => {
     const bytes = await repo.exportBackup();
     await repo.profile.upsert({ speakingMidi: 60 });
     await repo.importBackup(bytes);
     expect((await repo.profile.get())?.speakingMidi).toBe(50);
     expect(await schemaVersionOf(client)).toBe(LATEST);
     expect((await client.query("PRAGMA foreign_keys")).rows).toEqual([{ foreign_keys: 1 }]);
+  });
+
+  it("upgrades a v1 backup to the latest schema", async () => {
+    const v1 = await createNodeSqliteClient();
+    others.push(v1);
+    const v1db = new Kysely<DB>({ dialect: new WorkerSqliteDialect(v1) });
+    await migrate(v1db, MIGRATIONS.slice(0, 1));
+    await v1.query(
+      "INSERT INTO profile (id, speaking_midi, created_at) VALUES (1, 48, '2026-12-31T00:00:00.000Z')",
+    );
+    const bytes = await v1.exportBytes();
+
+    await repo.importBackup(bytes);
+
+    expect(await schemaVersionOf(client)).toBe(LATEST);
+    expect((await repo.profile.get())?.speakingMidi).toBe(48);
+    expect(typeof (await repo.settings.get("voiceModelDecayedAt"))).toBe("string");
+    expect(await repo.range.latest()).toBeNull();
   });
 
   it("rethrows the import error, not a later migration error", async () => {

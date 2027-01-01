@@ -1,9 +1,11 @@
 import { Kysely, sql } from "kysely";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { WorkerSqliteDialect } from "../../../src/db/kysely-dialect";
-import { migrate, schemaVersion } from "../../../src/db/migrate";
+import { migrate, MIGRATIONS, schemaVersion } from "../../../src/db/migrate";
 import type { DB } from "../../../src/db/schema";
 import { createNodeSqliteClient } from "../../support/node-sqlite-client";
+
+const LATEST = MIGRATIONS.at(-1)!.version;
 
 const TABLES = [
   "attempt",
@@ -72,24 +74,23 @@ async function insertSessionWithAttempt(): Promise<number> {
 }
 
 describe("migrate", () => {
-  it("migrates an empty database to v1", async () => {
+  it("migrates an empty database to the latest version", async () => {
     expect(await schemaVersion(db)).toBe(0);
-    expect(await migrate(db)).toEqual({ from: 0, to: 1 });
+    expect(await migrate(db)).toEqual({ from: 0, to: LATEST });
 
     expect(await names("table")).toEqual(TABLES);
     expect(await names("index")).toEqual(["attempt_session", "note_event_midi"]);
     const rows = await db.selectFrom("schema_migrations").selectAll().execute();
-    expect(rows).toHaveLength(1);
-    expect(rows[0]?.version).toBe(1);
+    expect(rows.map((row) => row.version)).toEqual(MIGRATIONS.map((m) => m.version));
     expect(new Date(rows[0]!.applied_at).toISOString()).toBe(rows[0]!.applied_at);
-    expect(await schemaVersion(db)).toBe(1);
+    expect(await schemaVersion(db)).toBe(LATEST);
   });
 
   it("is idempotent", async () => {
     await migrate(db);
     const before = await db.selectFrom("schema_migrations").selectAll().execute();
 
-    expect(await migrate(db)).toEqual({ from: 1, to: 1 });
+    expect(await migrate(db)).toEqual({ from: LATEST, to: LATEST });
 
     expect(await db.selectFrom("schema_migrations").selectAll().execute()).toEqual(before);
     expect(await names("table")).toEqual(TABLES);
@@ -115,6 +116,47 @@ describe("migrate", () => {
     expect(await db.selectFrom("pitch_trace").selectAll().execute()).toEqual([]);
   });
 
+  it("v2 adds the range_result columns and the voiceModelDecayedAt setting", async () => {
+    await migrate(db, MIGRATIONS.slice(0, 1));
+    await sql`INSERT INTO range_result (full_low_midi, created_at) VALUES (45, '2026-12-31')`.execute(
+      db,
+    );
+
+    expect(await migrate(db)).toEqual({ from: 1, to: LATEST });
+
+    const columns = await client.query("SELECT name FROM pragma_table_info('range_result')");
+    expect(columns.rows.map((row) => row.name)).toEqual(
+      expect.arrayContaining(["voice_type_json", "comfortable_source"]),
+    );
+    // Existing rows keep their data and read null in the new columns.
+    expect(
+      (
+        await client.query(
+          "SELECT full_low_midi, voice_type_json, comfortable_source FROM range_result",
+        )
+      ).rows,
+    ).toEqual([{ full_low_midi: 45, voice_type_json: null, comfortable_source: null }]);
+    const setting = await client.query(
+      "SELECT value FROM settings WHERE key = 'voiceModelDecayedAt'",
+    );
+    const value = JSON.parse(String(setting.rows[0]?.value)) as string;
+    expect(new Date(value).toISOString()).toBe(value);
+  });
+
+  it("v2 keeps a voiceModelDecayedAt that is already stored", async () => {
+    await migrate(db, MIGRATIONS.slice(0, 1));
+    await sql`INSERT INTO settings (key, value) VALUES ('voiceModelDecayedAt', '"2026-12-01T00:00:00.000Z"')`.execute(
+      db,
+    );
+
+    await migrate(db);
+
+    const setting = await client.query(
+      "SELECT value FROM settings WHERE key = 'voiceModelDecayedAt'",
+    );
+    expect(setting.rows).toEqual([{ value: '"2026-12-01T00:00:00.000Z"' }]);
+  });
+
   it("turns foreign keys on again when already up to date", async () => {
     await migrate(db);
     await sql`PRAGMA foreign_keys = OFF`.execute(db);
@@ -136,7 +178,7 @@ describe("node sqlite client", () => {
 
     // Like the worker, an import reopens the connection, so per-connection pragmas reset.
     expect(await foreignKeys()).toBe(0);
-    expect(await migrate(db)).toEqual({ from: 1, to: 1 });
+    expect(await migrate(db)).toEqual({ from: LATEST, to: LATEST });
     expect(await db.selectFrom("attempt").selectAll().execute()).toHaveLength(1);
     // The imported database stays writable and can grow.
     await insertSessionWithAttempt();

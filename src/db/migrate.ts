@@ -1,12 +1,13 @@
 // Migration runner: applies the numbered migrations newer than the database's schema version.
 import { sql, type Kysely } from "kysely";
 import * as core from "./migrations/0001_core";
+import * as voiceModel from "./migrations/0002_voice_model";
 import type { DB } from "./schema";
 
 export type Migration = { version: number; statements: readonly string[] };
 
 /** In ascending version order. Append only. */
-export const MIGRATIONS: readonly Migration[] = [core];
+export const MIGRATIONS: readonly Migration[] = [core, voiceModel];
 
 /** The highest applied migration, or 0 for an empty database. */
 export async function schemaVersion(db: Kysely<DB>): Promise<number> {

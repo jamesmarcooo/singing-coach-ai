@@ -216,7 +216,7 @@ Also read:
   // outside full: an octave-low note, or silence if that is also outside full
   ```
 
-- [ ] **Step 1: Write the failing unit tests** (hand-built frames at a 128/48000 s hop).
+- [x] **Step 1: Write the failing unit tests** (hand-built frames at a 128/48000 s hop).
   - `stableNotes`: 0.4 s at 50 ± 20 cents → one note with median 50; 0.2 s → none; a jump of 80 cents mid-run → two notes, or none if each is under 0.3 s.
   - `judgeSustain`:
     - 2 s at the target ± 15 cents → success;
@@ -234,13 +234,13 @@ Also read:
     - 47–62 (54.5; bass 2.5, baritone 2.5) → `between bass and baritone`;
     - 45–58 (51.5) → `likely bass`;
     - **narrow range claims no voice type**: width < 5 → `none`.
-- [ ] **Step 2: Write the failing fixture test** `tests/accuracy/range-fixtures.test.ts`.
+- [x] **Step 2: Write the failing fixture test** `tests/accuracy/range-fixtures.test.ts`.
   - For singers `{ comfortable: 48–62, full: 43–66 }` (baritone-ish) and `{ comfortable: 52–67, full: 48–70 }` (tenor-ish), at 48 kHz and 44.1 kHz, clean and at 20 dB SNR: run 4 sirens plus the sustains a protocol would request, through `PitchAnalyzer → PitchEngine`, then `analyseRange`.
   - Expect full within **±1 semitone** of the spec, comfortable within **±1**, and the expected `likely` voice type.
   - This is the week's exit criterion "range test on fixtures yields expected ranges".
-- [ ] **Step 3: Run the tests.** Expected: FAIL. **Step 4: Implement.** **Step 5: Run the tests.** Expected: PASS.
-- [ ] **Step 6: ADR-0003.** Dispatch `architect` to write `docs/adr/0003-range-test.md`: the protocol, the comfortable-range deviation from §6.2 (one success per semitone, with the second piece of evidence from S8), the voice-type deviation (nearest band centre instead of the overlap score, with the 48–62 example), the non-folded sustain tolerance, male-only bands for the MVP, and the fixture results table. Status: Accepted.
-- [ ] **Step 7: Commit.** `git commit -m "Add stable-note, range and voice-type analysis with synthetic-singer fixtures (ADR-0003)"`
+- [x] **Step 3: Run the tests.** Expected: FAIL. **Step 4: Implement.** **Step 5: Run the tests.** Expected: PASS.
+- [x] **Step 6: ADR-0003.** Dispatch `architect` to write `docs/adr/0003-range-test.md`: the protocol, the comfortable-range deviation from §6.2 (one success per semitone, with the second piece of evidence from S8), the voice-type deviation (nearest band centre instead of the overlap score, with the 48–62 example), the non-folded sustain tolerance, male-only bands for the MVP, and the fixture results table. Status: Accepted.
+- [x] **Step 7: Commit.** `git commit -m "Add stable-note, range and voice-type analysis with synthetic-singer fixtures (ADR-0003)"`
 
 ---
 
@@ -271,7 +271,7 @@ Also read:
   // up: speaking … speaking+maxUp; then down: speaking−1 … speaking−maxDown; a strained result ends the phase ("strain")
   ```
 
-- [ ] **Step 1: Write the failing tests.**
+- [x] **Step 1: Write the failing tests.**
   - Protocol:
     - the first step is `{ phase: "up", targetMidi: speakingMidi, attempt: 1 }`;
     - all successes → up runs speaking…+18 (`limit`), then down speaking−1…−15 (`limit`), then `done` with `["limit", "limit"]`;
@@ -288,9 +288,9 @@ Also read:
     - 3 semitones below the extreme → false;
     - `consecutiveFailsAtNote` 3 at the extreme → true;
     - `sessionMedianRmsDb` null → only the fails rule applies.
-- [ ] **Step 2: Run the tests.** Expected: FAIL. **Step 3: Implement.** **Step 4: Run the tests.** Expected: PASS.
-- [ ] **Step 5: Voice-coach review** of the protocol constants (steps, limits, hold times): a ruling only, no copy yet.
-- [ ] **Step 6: Commit.** `git commit -m "Add range stepping protocol with H3 stops and the H5 strain proxy"`
+- [x] **Step 2: Run the tests.** Expected: FAIL. **Step 3: Implement.** **Step 4: Run the tests.** Expected: PASS.
+- [x] **Step 5: Voice-coach review** of the protocol constants (steps, limits, hold times): a ruling only, no copy yet.
+- [x] **Step 6: Commit.** `git commit -m "Add range stepping protocol with H3 stops and the H5 strain proxy"`
 
 ---
 
@@ -330,7 +330,7 @@ Also read:
   - adds `range_result.voice_type_json TEXT` to hold the full `VoiceTypeGuess`; the existing `voice_type` / `voice_type_confidence` columns get the summary (`"baritone"` / `"likely"`, `"baritone|tenor"` / `"between"`, or null / `"none"`);
   - adds the `settings` key `voiceModelDecayedAt` (data, not DDL).
 
-- [ ] **Step 1: Write the failing model tests.**
+- [x] **Step 1: Write the failing model tests.**
   - Priors per band.
   - `applyEvents`:
     - a 300 ms event with score 0.8 → α + 1;
@@ -344,12 +344,12 @@ Also read:
     - notes with α + β < 6 fall back to range-test membership;
     - a gap breaks contiguity.
   - `stretchHigh(48–62) → 64`.
-- [ ] **Step 2: Write the failing repo tests** (Node client).
+- [x] **Step 2: Write the failing repo tests** (Node client).
   - `saveCompleted` writes everything in one transaction. Force a failing note event → no `range_result`, no attempts, `note_stats` unchanged (**nothing is written until completion**; also covers partial failure).
   - `latest()` ignores sessions without `ended_at`.
   - `voiceModel.load` applies decay once per elapsed week and is idempotent within the same week.
-- [ ] **Step 3: Run the tests.** Expected: FAIL. **Step 4: Implement.** **Step 5: Run the tests.** Expected: PASS.
-- [ ] **Step 6: Commit.** `git commit -m "Add the per-semitone voice model and an atomic range-result save"`
+- [x] **Step 3: Run the tests.** Expected: FAIL. **Step 4: Implement.** **Step 5: Run the tests.** Expected: PASS.
+- [x] **Step 6: Commit.** `git commit -m "Add the per-semitone voice model and an atomic range-result save"`
 
 ---
 
@@ -522,8 +522,8 @@ Also read:
 
 ## Week-3 exit criteria (spec §13)
 
-- [ ] The range test on synthetic-singer fixtures yields the expected ranges and voice types (Task 3).
+- [x] The range test on synthetic-singer fixtures yields the expected ranges and voice types (Task 3).
 - [ ] J2 works end to end with the fake singer; nothing is written for an abandoned test (Tasks 7–8).
-- [ ] The voice model is seeded by the range test and decays lazily (Task 5).
+- [x] The voice model is seeded by the range test and decays lazily (Task 5).
 - [ ] The Week 1 and Week 2 gates still pass (accuracy, latency, J1).
 - [ ] **Owner check:** do a real range test on your laptop after a warm-up, and tell us whether the comfortable range and voice type feel right.
