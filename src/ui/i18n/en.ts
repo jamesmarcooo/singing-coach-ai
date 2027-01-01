@@ -100,37 +100,52 @@ export const en = {
   backToHome: "Back to home",
   baselineTitle: "Listen and sing",
   baselineResultTitle: "Your starting point",
-  baselineHum: "Hum any comfortable note for 3 seconds.",
-  baselineHumAgain: "Let's try that once more: a relaxed hum, any note.",
-  baselineListen: "Listen…",
-  baselineYourTurn: "Your turn: sing or hum it back.",
+  /** Ready step, above baselineHum: frames the games before Start (developer to render). */
+  baselineIntro:
+    "Two short games: I play a note and you sing it back, then you tell me which of two notes is higher. It isn't a test. It just shows us where you're starting.",
+  baselineHum: "Hum any comfortable note, nice and easy, for about 3 seconds.",
+  baselineHumAgain: "Let's try that once more: a relaxed, steady hum on any note.",
+  baselineListen: "Listen to this note…",
+  baselineYourTurn:
+    "Your turn: hum or sing it back. It's fine to slide around until it feels like the same note.",
+  /** "Your turn" readout while a voice is heard (neutral: no zone words in the baseline). */
+  baselineHearing: "Hearing you…",
   /** Progress through the pitch-match tones. */
   baselineNoteOf: (i: number, n: number) => `Note ${i} of ${n}`,
-  pairPrompt: "Which note was higher?",
+  pairPrompt: "Which note was higher? If you're not sure, go with your first feeling.",
   pairFirst: "First was higher",
   pairSecond: "Second was higher",
   resultHeadline: "Here's where you're starting",
-  matchSummary: (h: number, n: number) => `You matched ${h} of ${n} notes.`,
+  matchSummary: (h: number, n: number) =>
+    h === 0
+      ? `You went through all ${n} notes. None landed on target yet, and that's normal at the very start.`
+      : h === n
+        ? `You matched all ${n} notes.`
+        : `You matched ${h} of ${n} notes.`,
   /** Follows matchSummary, by hits: 0–1, 2–3, 4–5. */
   matchEncourage: {
-    low: "That's a real starting point. Matching is a skill, and we'll build it step by step.",
-    mid: "Good start: your voice is already finding notes.",
-    high: "Great ear-voice connection already!",
+    low: "Matching notes is a skill you learn, not a gift you're born with. We'll build it step by step, starting with sliding into each note until it clicks.",
+    mid: "Good start: your voice is already finding notes. Sliding gently into each one will help you catch more.",
+    high: "Your ear and voice are already working together. Next, we'll help those notes land sooner.",
   },
   thresholdQuarter:
-    "You can hear pitch differences smaller than a quarter of a step. That's the hard part, and you have it.",
-  thresholdHalf: "You can hear differences of about half a step. That's a solid ear to build on.",
-  thresholdStep: "You can hear differences of about one step. Ears sharpen quickly with practice.",
-  thresholdMore: "Telling close notes apart takes practice for everyone. We'll train it together.",
-  advanced: "Advanced",
+    "You can hear pitch differences as small as a quarter of the gap between two neighbouring piano keys. That's the hard part, and you have it.",
+  thresholdHalf:
+    "You can hear pitch differences as small as half the gap between two neighbouring piano keys. That's the hard part, and you have it.",
+  thresholdStep:
+    "You can hear the difference between two neighbouring piano keys. That's the building block of every melody, and it sharpens quickly with practice.",
+  thresholdMore:
+    "Notes that sit very close together are the trickiest to tell apart, and ears sharpen with practice. A short listening game in each session will train it.",
+  advanced: "Advanced details",
   /** Advanced only: the listening-check threshold, in cents. */
-  advancedThreshold: (cents: number) => `Listening threshold: ${cents} cents`,
+  advancedThreshold: (cents: number) =>
+    `Smallest difference you heard: ${cents} cents (neighbouring piano keys are 100 cents apart)`,
   /** Advanced only: the mean distance from the target over the notes you sang; null if none. */
   advancedMeanCents: (cents: number | null) =>
     cents === null
-      ? "Average distance from the notes: no voice heard"
+      ? "Average distance from the notes: not measured this time"
       : `Average distance from the notes: ${cents} cents`,
-  coolDown: "Cool down (30 s)",
+  coolDown: "Cool down (30 seconds)",
   coolDownDone: "Nice and easy. Your voice is ready to rest.",
   goToPractice: "Go to practice",
   /** The result screen opened before any baseline was saved. */

@@ -98,8 +98,9 @@ export function BaselineResult() {
     <section>
       <h2>{en.resultHeadline}</h2>
       <div className="card">
-        <p>{matchSummary(hits, total)}</p>
+        {/* Ear first (J1, §3.1): the listening result leads. */}
         <p>{discriminationWords(threshold)}</p>
+        <p>{matchSummary(hits, total)}</p>
         <details>
           <summary>{en.advanced}</summary>
           <p>{en.advancedThreshold(Math.round(threshold))}</p>

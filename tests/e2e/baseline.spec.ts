@@ -34,6 +34,27 @@ async function openBaseline(page: Page) {
   await page.waitForFunction(() => window.__scai?.sql && window.__scai.repo);
 }
 
+/** Records whether any live-feedback zone word ever appears on the page (voice-coach ruling). */
+async function watchForZoneWords(page: Page) {
+  await page.evaluate((words) => {
+    const w = window as unknown as { __zoneSeen: string[] };
+    w.__zoneSeen = [];
+    const check = () => {
+      const text = document.body.innerText;
+      for (const word of words) if (text.includes(word)) w.__zoneSeen.push(word);
+    };
+    new MutationObserver(check).observe(document.body, {
+      subtree: true,
+      childList: true,
+      characterData: true,
+    });
+    check();
+  }, Object.values(en.zone));
+}
+
+const zoneWordsSeen = (page: Page) =>
+  page.evaluate(() => (window as unknown as { __zoneSeen: string[] }).__zoneSeen);
+
 function sql(page: Page, query: string) {
   return page.evaluate((q) => window.__scai!.sql!(q), query);
 }
@@ -62,6 +83,28 @@ async function answerFirstUntilResult(page: Page): Promise<number> {
   }
 }
 
+/** Answers "First was higher" until the (patched) save is called. */
+async function answerFirstUntilSaveFails(page: Page): Promise<void> {
+  for (let clicks = 0; ; clicks++) {
+    expect(clicks).toBeLessThanOrEqual(MAX_TRIALS);
+    const state = await page
+      .waitForFunction(
+        (label) => {
+          if ((window as unknown as { __saveCalled: boolean }).__saveCalled) return "saving";
+          const ready = [...document.querySelectorAll("button")].some(
+            (b) => b.textContent === label && !b.disabled,
+          );
+          return ready ? "ready" : null;
+        },
+        en.pairFirst,
+        { timeout: 15_000 },
+      )
+      .then((h) => h.jsonValue());
+    if (state === "saving") return;
+    await button(page, en.pairFirst).click();
+  }
+}
+
 async function baselineAttempts(page: Page) {
   const rows = await sql(
     page,
@@ -83,12 +126,21 @@ test.describe("with a constant A3 voice (224 Hz)", () => {
   test("baseline with a constant A3 voice", async ({ page }) => {
     test.setTimeout(120_000);
     await openBaseline(page);
+    await watchForZoneWords(page);
+    // The ready step frames the games before Start.
+    await expect(page.getByText(en.baselineIntro)).toBeVisible();
     await button(page, en.start).click();
     await expect(page.getByText(en.baselineHum)).toBeVisible();
+    await expect(page.getByText(en.baselineIntro)).toHaveCount(0);
     await expect(page.getByText(en.baselineYourTurn)).toBeVisible({ timeout: 10_000 });
+    // A neutral readout while the voice is heard: no zone words, arrows or zone colour.
+    const readout = page.getByTestId("readout");
+    await expect(readout).toHaveText(en.baselineHearing, { timeout: 3000 });
+    await expect(readout.locator("[data-zone]")).toHaveCount(0);
 
     await expect(page.getByText(en.pairPrompt)).toBeVisible({ timeout: 30_000 });
     const trials = await answerFirstUntilResult(page);
+    expect(await zoneWordsSeen(page)).toEqual([]);
     expect(trials).toBeGreaterThan(0);
     expect(trials).toBeLessThanOrEqual(MAX_TRIALS);
 
@@ -200,6 +252,68 @@ test.describe("with a constant A3 voice (224 Hz)", () => {
   });
 });
 
+/** Makes the next baselines.save reject, after `delayMs`; sets window.__saveCalled when called. */
+async function failNextSave(page: Page, delayMs: number) {
+  await page.evaluate((ms) => {
+    const w = window as unknown as { __saveCalled: boolean };
+    w.__saveCalled = false;
+    const baselines = window.__scai!.repo!.baselines;
+    baselines.save = () => {
+      w.__saveCalled = true;
+      return new Promise((_, reject) => setTimeout(() => reject(new Error("disk full")), ms));
+    };
+  }, delayMs);
+}
+
+test.describe("a failed save", () => {
+  test("stops the flow, the mic and the session, and doesn't start over", async ({ page }) => {
+    test.setTimeout(120_000);
+    await openBaseline(page);
+    await failNextSave(page, 0);
+    await button(page, en.start).click();
+    await expect(page.getByText(en.pairPrompt)).toBeVisible({ timeout: 30_000 });
+    await answerFirstUntilSaveFails(page);
+
+    await expect(page.getByText(en.settingsFailed)).toBeVisible();
+    await expect.poll(() => page.evaluate(() => window.__scai!.engine.running)).toBe(false);
+    await expect
+      .poll(async () => (await sql(page, "SELECT ended_at FROM session"))[0]?.ended_at)
+      .not.toBeNull();
+    // Not re-armed under the alert: no new hum step, no Start, no new session or attempts.
+    const attempts = (await sql(page, "SELECT id FROM attempt")).length;
+    await page.waitForTimeout(3000);
+    await expect(page.getByText(en.baselineHum)).toHaveCount(0);
+    await expect(button(page, en.start)).toHaveCount(0);
+    await expect(button(page, en.tryAgain)).toHaveCount(0);
+    expect(await sql(page, "SELECT id FROM attempt")).toHaveLength(attempts);
+    expect(await sql(page, "SELECT id FROM session")).toHaveLength(1);
+    expect(await sql(page, "SELECT id FROM baseline")).toEqual([]);
+    expect(
+      await page.evaluate(() => window.__scai!.repo!.settings.get("firstRunDoneAt")),
+    ).toBeUndefined();
+    await expect(page).toHaveURL(/#\/baseline$/);
+  });
+
+  test("leaving while it is in flight still turns the mic off", async ({ page }) => {
+    test.setTimeout(120_000);
+    await openBaseline(page);
+    await failNextSave(page, 1500);
+    await button(page, en.start).click();
+    await expect(page.getByText(en.pairPrompt)).toBeVisible({ timeout: 30_000 });
+    await answerFirstUntilSaveFails(page);
+    await page.evaluate(() => (window.location.hash = "#/settings"));
+    await expect(page.getByRole("heading", { name: en.settingsTitle })).toBeVisible();
+
+    await expect
+      .poll(() => page.evaluate(() => window.__scai!.engine.running), { timeout: 5000 })
+      .toBe(false);
+    await expect
+      .poll(async () => (await sql(page, "SELECT ended_at FROM session"))[0]?.ended_at)
+      .not.toBeNull();
+    await expect(page).toHaveURL(/#\/settings$/);
+  });
+});
+
 // launchOptions can't change inside one file's worker, so this test opens its own browser.
 test("silence during matching moves on", async ({ baseURL }) => {
   test.setTimeout(120_000);
@@ -249,6 +363,10 @@ test.describe("result screen", () => {
     await expect(page.getByRole("heading", { name: en.resultHeadline })).toBeVisible();
     await expect(page.getByText(matchSummary(3, 5))).toBeVisible();
     await expect(page.getByText(en.thresholdHalf)).toBeVisible();
+    // Ear first (J1): the listening result comes before the match summary.
+    const main = await page.locator("main").innerText();
+    expect(main.indexOf(en.thresholdHalf)).toBeGreaterThanOrEqual(0);
+    expect(main.indexOf(en.thresholdHalf)).toBeLessThan(main.indexOf(matchSummary(3, 5)));
     // Cents appear only inside the (closed) Advanced disclosure.
     const advancedThreshold = page.getByText(en.advancedThreshold(38));
     await expect(advancedThreshold).toBeHidden();

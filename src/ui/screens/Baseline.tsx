@@ -14,7 +14,6 @@ import {
 import { comfortableRoot } from "../../domain/exercises/comfortable";
 import { scoreMatch, type MatchResult } from "../../domain/exercises/match";
 import { createStaircase } from "../../domain/exercises/staircase";
-import { feedbackZone, type FeedbackZone } from "../../domain/pitch/feedback";
 import type { EngineFrame } from "../../domain/pitch/engine";
 import { mulberry32 } from "../../domain/random";
 import { en } from "../i18n/en";
@@ -22,7 +21,6 @@ import { navigate } from "../navigate";
 import { FrameRing, frameRingCapacity } from "../pitch-line/frame-ring";
 import { HISTORY_SEC, PitchLine } from "../pitch-line/PitchLine";
 import { readoutView, type LastVoiced } from "../pitch-line/readout";
-import { ZONE_STYLE } from "../pitch-line/zone-style";
 import { useEngineRunning } from "../engine-running";
 import { useRepo } from "../RepoProvider";
 import { useSession } from "../session";
@@ -124,7 +122,8 @@ function collectFrames(engine: AudioEngine, run: Run) {
   };
 }
 
-type Reading = { zone: FeedbackZone; dimmed: boolean } | null;
+/** Whether a voice is heard (dimmed through a short gap). No zone: the baseline is a screening. */
+type Reading = { dimmed: boolean } | null;
 
 /**
  * M6 first-run baseline (spec §3.2 P1 ×5 at L0, then E1): hum a comfortable note, sing back five
@@ -198,7 +197,7 @@ export function Baseline({
 
   // Once the mic is live, join the warm-up's session or open one.
   useEffect(() => {
-    if (!engineRunning || sessionId !== null || saving) return;
+    if (!engineRunning || sessionId !== null || saving || saveFailed) return;
     let active = true;
     repo.profile
       .get()
@@ -210,7 +209,7 @@ export function Baseline({
     return () => {
       active = false;
     };
-  }, [engineRunning, sessionId, saving, repo, begin]);
+  }, [engineRunning, sessionId, saving, saveFailed, repo, begin]);
 
   // Leaving before the save stops the mic and ends the session without a baseline, so it never
   // counts. A dev StrictMode remount keeps the route and is left alone.
@@ -223,7 +222,9 @@ export function Baseline({
     [engine, finish],
   );
 
-  // The zone readout under the pitch line while the learner sings back (colours as LivePitch).
+  // A neutral readout under the pitch line while the learner sings back: "hearing you" or the
+  // listening cue. No zone words or colours in the baseline (voice-coach ruling): live coaching
+  // would steer the screening, and the result screen gives one framed summary instead.
   const turnTarget = step.kind === "turn" ? step.target : null;
   useEffect(() => {
     if (turnTarget === null) return;
@@ -232,16 +233,9 @@ export function Baseline({
       raf = requestAnimationFrame(tick);
       const sinceFrameSec = (performance.now() - lastFrameAt.current) / 1000;
       const view = readoutView(ring.latest()?.t ?? null, lastVoiced.current, sinceFrameSec);
-      const next: Reading =
-        view.kind === "reading"
-          ? {
-              zone: feedbackZone((view.midi - turnTarget) * 100, MATCH_TOL_CENTS, true),
-              dimmed: view.dimmed,
-            }
-          : null;
+      const next: Reading = view.kind === "reading" ? { dimmed: view.dimmed } : null;
       setReading((prev) =>
-        prev === next ||
-        (prev !== null && next !== null && prev.zone === next.zone && prev.dimmed === next.dimmed)
+        prev === next || (prev !== null && next !== null && prev.dimmed === next.dimmed)
           ? prev
           : next,
       );
@@ -252,6 +246,20 @@ export function Baseline({
       setReading(null);
     };
   }, [ring, turnTarget]);
+
+  /**
+   * A write failed: stop for good under the "reload" alert (never re-arm the flow), and turn off
+   * the mic and end the session, best effort. The session ends without a baseline, so it never
+   * counts.
+   */
+  const halt = useCallback(
+    async (sid: number) => {
+      setSaveFailed(true);
+      await finish(sid).catch(() => {});
+      await engine.stop().catch(() => {});
+    },
+    [finish, engine],
+  );
 
   const save = useCallback(
     async (sid: number, results: readonly MatchResult[], thresholdCents: number) => {
@@ -270,22 +278,22 @@ export function Baseline({
         await finish(sid);
         await repo.settings.set("firstRunDoneAt", new Date().toISOString());
       } catch {
-        savingRef.current = false;
-        setSaving(false);
-        setSaveFailed(true);
+        // Also covers leaving while the save was in flight: the leave cleanup skipped, so the
+        // mic is turned off here.
+        await halt(sid);
         return;
       }
       // The result screen doesn't need the mic.
       await engine.stop().catch(() => {});
       if (window.location.hash === ROUTE) navigate(RESULT_ROUTE);
     },
-    [repo, finish, engine],
+    [repo, finish, engine, halt],
   );
 
   // The flow: runs while the mic is live and the session is open; a mic loss or leaving aborts it,
   // and "Try again" starts it over from the hum.
   useEffect(() => {
-    if (!engineRunning || sessionId === null || prefs === null || saving) return;
+    if (!engineRunning || sessionId === null || prefs === null || saving || saveFailed) return;
     const run = createRun();
     const sid = sessionId;
     const { timbre } = prefs;
@@ -313,6 +321,8 @@ export function Baseline({
       const played = await run.guard(tone.play(target, MATCH_TONE_MS, timbre));
       // Only a muted tone is on the frames' clock (Task 5, PlayedTone).
       if (!played.muted) throw new MicLost();
+      // The readout starts from silence each turn, not from the last voice heard.
+      lastVoiced.current = null;
       setStep({ kind: "turn", index, target });
       const windowStart = played.endAt;
       const collected = await frames.until(
@@ -324,6 +334,8 @@ export function Baseline({
         windowSec,
         tolCents: MATCH_TOL_CENTS,
       });
+      // note_event times are ms from the tone's start (the attempt starts as the tone is requested,
+      // ~50 ms lead): the window opens when the tone ends, so startMs is the tone's length.
       const startMs = Math.round((played.endAt - played.startAt) * 1000);
       await run.guard(
         repo.attempts.add(
@@ -394,7 +406,7 @@ export function Baseline({
           setError("unknown");
           engine.stop().catch(() => {});
         } else {
-          setSaveFailed(true);
+          await halt(sid);
         }
       }
     })();
@@ -404,11 +416,23 @@ export function Baseline({
       answer.current = null;
       setStep({ kind: "ready" });
     };
-  }, [engineRunning, sessionId, prefs, saving, engine, tone, repo, humSec, windowSec, save]);
+  }, [
+    engineRunning,
+    sessionId,
+    prefs,
+    saving,
+    saveFailed,
+    engine,
+    tone,
+    repo,
+    humSec,
+    windowSec,
+    save,
+    halt,
+  ]);
 
   async function start() {
     setError(null);
-    setSaveFailed(false);
     setStarting(true);
     try {
       await startEngineWithSavedMic(engine, prefs?.mic ?? {});
@@ -428,14 +452,14 @@ export function Baseline({
     resolve(saidFirstHigher);
   }
 
-  const zoneStyle = reading ? ZONE_STYLE[reading.zone] : null;
   const showLine = step.kind === "hum" || step.kind === "listen" || step.kind === "turn";
 
   return (
     <section>
       <h2>{en.baselineTitle}</h2>
       <div className="card">
-        {((step.kind === "ready" && !saving) || step.kind === "hum") && (
+        {step.kind === "ready" && !saving && !saveFailed && <p>{en.baselineIntro}</p>}
+        {((step.kind === "ready" && !saving && !saveFailed) || step.kind === "hum") && (
           <p>{step.kind === "hum" && step.again ? en.baselineHumAgain : en.baselineHum}</p>
         )}
         {(step.kind === "listen" || step.kind === "turn") && (
@@ -447,18 +471,8 @@ export function Baseline({
         {showLine && <PitchLine ring={ring} targetMidi={turnTarget} />}
         {step.kind === "turn" && (
           <div data-testid="readout">
-            {reading && zoneStyle ? (
-              <p
-                data-zone={reading.zone}
-                style={{
-                  color: zoneStyle.color,
-                  fontWeight: 600,
-                  ...(reading.dimmed ? { opacity: 0.6 } : {}),
-                }}
-              >
-                {zoneStyle.arrow && <span aria-hidden="true">{zoneStyle.arrow} </span>}
-                {en.zone[reading.zone]}
-              </p>
+            {reading ? (
+              <p style={reading.dimmed ? { opacity: 0.6 } : undefined}>{en.baselineHearing}</p>
             ) : (
               <p>{en.noReading}</p>
             )}
@@ -477,7 +491,7 @@ export function Baseline({
             </div>
           </>
         )}
-        {!engineRunning && !saving && (
+        {!engineRunning && !saving && !saveFailed && (
           <button type="button" disabled={starting || prefs === null} onClick={() => void start()}>
             {error ? en.tryAgain : en.start}
           </button>

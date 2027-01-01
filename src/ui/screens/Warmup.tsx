@@ -12,6 +12,7 @@ import { HISTORY_SEC, PitchLine } from "../pitch-line/PitchLine";
 import { useEngineRunning } from "../engine-running";
 import { useRepo } from "../RepoProvider";
 import { useSession } from "../session";
+import { createSessionOwnership } from "../session-ownership";
 import { readSavedMic, startEngineWithSavedMic, type SavedMic } from "../start-engine";
 
 /** Where the flow goes next; the engine and the session carry on there (plan Task 9). */
@@ -61,10 +62,8 @@ export function Warmup({ engine = audioEngine }: { engine?: AudioEngine }) {
   const [savedRead, setSavedRead] = useState(false);
   const saved = useRef<SavedMic | null>(null);
   const startedHere = useRef(false);
-  /** The session this screen began, the only one its leave-cleanup may end. */
-  const begunHere = useRef<number | null>(null);
-  /** This screen's begin() while it is in flight (resolves null if it was called off). */
-  const pendingBegin = useRef<Promise<number | null> | null>(null);
+  /** The session this screen began (possibly still opening), the only one its leave may end. */
+  const [ownership] = useState(createSessionOwnership);
   /** Time the current card has run, in ms, and when it first started. */
   const elapsedMs = useRef(0);
   const cardStartedAt = useRef<string | null>(null);
@@ -111,19 +110,14 @@ export function Warmup({ engine = audioEngine }: { engine?: AudioEngine }) {
     let active = true;
     // Not begun if the screen was left (or the mic lost) while the profile was being read.
     const beginning = repo.profile.get().then((p) => (active ? begin(p?.level ?? "L0") : null));
-    pendingBegin.current = beginning;
-    beginning
-      .then((id) => {
-        if (pendingBegin.current === beginning) pendingBegin.current = null;
-        if (id !== null) begunHere.current = id;
-      })
-      .catch(() => {
-        if (active) setSaveFailed(true);
-      });
+    ownership.track(beginning);
+    beginning.catch(() => {
+      if (active) setSaveFailed(true);
+    });
     return () => {
       active = false;
     };
-  }, [engineRunning, sessionId, finished, repo, begin]);
+  }, [engineRunning, sessionId, finished, repo, begin, ownership]);
 
   // Leaving for anywhere but the baseline stops the mic this screen opened and ends the session it
   // began. A session begun elsewhere (or a dev StrictMode remount) is left alone.
@@ -134,16 +128,10 @@ export function Warmup({ engine = audioEngine }: { engine?: AudioEngine }) {
         startedHere.current = false;
         engine.stop().catch(() => {});
       }
-      const own = begunHere.current;
-      const pending = pendingBegin.current;
-      begunHere.current = null;
-      pendingBegin.current = null;
-      if (own !== null) finish(own).catch(() => {});
-      // A begin still in flight when the screen was left: end that session once it exists.
-      else if (pending)
-        pending.then((id) => (id !== null ? finish(id) : undefined)).catch(() => {});
+      // Waits for a begin still in flight, so a session opened as the screen is left still ends.
+      ownership.release(finish);
     },
-    [engine, finish],
+    [engine, finish, ownership],
   );
 
   const completeCard = useCallback(() => {
