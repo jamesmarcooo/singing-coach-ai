@@ -2,6 +2,7 @@
  * H5 strain proxy (spec §3.5). Pure. A laptop mic can't detect strain, so this is a conservative
  * proxy that only ever ends a phase of the range test; it never pushes the learner further.
  */
+import type { ProtocolStep } from "./protocol";
 import type { SustainResult } from "./stable";
 
 /** "The top 3 semitones": the extreme itself and the 2 inside it. */
@@ -30,6 +31,25 @@ export function medianRmsDb(previous: readonly SustainResult[]): number | null {
   levels.sort((a, b) => a - b);
   const mid = levels.length >> 1;
   return levels.length % 2 === 1 ? levels[mid]! : (levels[mid - 1]! + levels[mid]!) / 2;
+}
+
+/**
+ * The StrainContext for judging `result`, the outcome of `step`. `previous` is the sustains
+ * recorded before it (the protocol's `results`). Targets only move outwards within a phase, so
+ * the step's target is the extreme so far; a success resets the fail count, a fail counts as the
+ * step's attempt number.
+ */
+export function strainContextFor(
+  step: Extract<ProtocolStep, { phase: "up" | "down" }>,
+  result: Pick<SustainResult, "success">,
+  previous: readonly SustainResult[],
+): StrainContext {
+  return {
+    phase: step.phase,
+    phaseExtremeMidi: step.targetMidi,
+    sessionMedianRmsDb: medianRmsDb(previous),
+    consecutiveFailsAtNote: result.success ? 0 : step.attempt,
+  };
 }
 
 /**

@@ -301,6 +301,10 @@ function toNote(frames: readonly EngineFrame[], seg: Segment, runId: string): St
   };
 }
 
+/**
+ * The stable notes of one run, in time order. `runId` must be unique per run (one siren pass or one
+ * sustain attempt, retries included): the full-range support rule needs notes from different runs.
+ */
 export function stableNotes(
   frames: readonly EngineFrame[],
   runId: string,
@@ -375,6 +379,10 @@ function windowSignals(
  * stable note. meanRmsDb is null if none remain. windowSdCents is the root mean square deviation
  * from their median with the largest 5% of squared deviations dropped; it is null if the frames add
  * up to less than 0.3 s.
+ *
+ * Caller contract: `windowStart` is in engine-frame time (the audio clock of `EngineFrame.t`), not
+ * wall-clock or performance.now() time. `runId` must be unique per attempt, retries included, as
+ * for `stableNotes`.
  */
 export function judgeSustain(
   frames: readonly EngineFrame[],

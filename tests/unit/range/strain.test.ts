@@ -3,7 +3,7 @@ import { PitchAnalyzer, type PitchFrame } from "../../../src/audio/pitch-core";
 import { midiToHz } from "../../../src/domain/pitch/notes";
 import { createPitchEngine, type EngineFrame } from "../../../src/domain/pitch/engine";
 import { judgeSustain, type SustainResult } from "../../../src/domain/range/stable";
-import { medianRmsDb, strainFlag } from "../../../src/domain/range/strain";
+import { medianRmsDb, strainContextFor, strainFlag } from "../../../src/domain/range/strain";
 import { concat, constant, silence, synth, vibrato } from "../../support/signals";
 
 type Result = Parameters<typeof strainFlag>[0];
@@ -87,6 +87,36 @@ describe("strainFlag (H5)", () => {
     expect(strainFlag(result(), ctx({ sessionMedianRmsDb: null, consecutiveFailsAtNote: 3 }))).toBe(
       true,
     );
+  });
+});
+
+describe("strainContextFor", () => {
+  const earlier = [-30, -20, -26].map(
+    (meanRmsDb) => ({ ...result({ meanRmsDb }), strained: false }) as SustainResult,
+  );
+
+  test("a success: the step's target is the extreme, no fails, median of the earlier sustains", () => {
+    const r = result({ success: true, targetMidi: 62 });
+    expect(strainContextFor({ phase: "up", targetMidi: 62, attempt: 2 }, r, earlier)).toEqual({
+      phase: "up",
+      phaseExtremeMidi: 62,
+      sessionMedianRmsDb: -26,
+      consecutiveFailsAtNote: 0,
+    });
+  });
+
+  test("a failed attempt counts as the step's attempt number", () => {
+    const r = result({ success: false, targetMidi: 45 });
+    expect(strainContextFor({ phase: "down", targetMidi: 45, attempt: 1 }, r, [])).toEqual({
+      phase: "down",
+      phaseExtremeMidi: 45,
+      sessionMedianRmsDb: null,
+      consecutiveFailsAtNote: 1,
+    });
+    expect(
+      strainContextFor({ phase: "down", targetMidi: 45, attempt: 2 }, r, earlier)
+        .consecutiveFailsAtNote,
+    ).toBe(2);
   });
 });
 

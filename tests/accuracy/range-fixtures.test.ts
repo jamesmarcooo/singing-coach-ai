@@ -3,8 +3,8 @@
  * ranges"). Each siren and each sustain attempt is its own run through a fresh PitchAnalyzer and
  * PitchEngine (default options), in 128-sample blocks, then `analyseRange` and `voiceTypeFor`.
  *
- * The stepping is the real `createRangeProtocol`; `strained` comes from `strainFlag` against the
- * median rms (`medianRmsDb`) of the sustains before this one. Each sustain window is 3.5 s; the singer starts
+ * The stepping is the real `createRangeProtocol`; `strained` comes from `strainFlag` with
+ * `strainContextFor` (the median rms of the sustains before this one). Each sustain window is 3.5 s; the singer starts
  * 0.3 s into it (reaction time).
  *
  * Gates (fixed): full and comfortable within ±1 semitone at each end, and the expected `likely`
@@ -21,7 +21,7 @@ import {
   stableNotes,
   type SustainResult,
 } from "../../src/domain/range/stable";
-import { medianRmsDb, strainFlag } from "../../src/domain/range/strain";
+import { medianRmsDb, strainContextFor, strainFlag } from "../../src/domain/range/strain";
 import { type VoiceTypeId, voiceTypeFor } from "../../src/domain/range/voice-type";
 import { type SingerSpec, sirenAudio, sustainAudio } from "../support/singer";
 import { addNoise, concat, silence } from "../support/signals";
@@ -106,13 +106,7 @@ function runTest(singer: Singer, sampleRate: number, snrDb: number | null): Outc
   const protocol = createRangeProtocol({ speakingMidi: singer.speakingMidi });
   for (let step = protocol.current(); step.phase !== "done"; step = protocol.current()) {
     const r = sing(step.targetMidi);
-    const strained = strainFlag(r, {
-      phase: step.phase,
-      // Targets only move outwards within a phase, so this one is the extreme so far.
-      phaseExtremeMidi: step.targetMidi,
-      sessionMedianRmsDb: medianRmsDb(protocol.results),
-      consecutiveFailsAtNote: r.success ? 0 : step.attempt,
-    });
+    const strained = strainFlag(r, strainContextFor(step, r, protocol.results));
     protocol.record({ ...r, strained });
   }
   const sustains = [...protocol.results];
