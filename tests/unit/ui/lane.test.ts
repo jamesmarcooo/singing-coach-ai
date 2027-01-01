@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import type { EngineFrame } from "../../../src/domain/pitch/engine";
-import { laneCentre, recentVoicedMedian } from "../../../src/ui/pitch-line/layout";
+import { laneCentre, nextHeldMidi, recentVoicedMedian } from "../../../src/ui/pitch-line/layout";
 
 const NOW = 20;
 
@@ -79,5 +79,43 @@ describe("laneCentre through silence", () => {
 
   test("without octave fold the remembered median is ignored", () => {
     expect(laneCentre(57, thenSilent, NOW, false, held)).toBe(57);
+  });
+});
+
+describe("the held octave needs 0.3 s of voice", () => {
+  /** Frames every 10 ms from `from` for `sec` seconds. */
+  const run = (from: number, sec: number, midi: number | null) =>
+    Array.from({ length: Math.round(sec * 100) }, (_, i) => frame(from + (i + 1) * 0.01, midi));
+
+  /** The lane and held value after each frame in turn, as PitchLine computes them. */
+  function play(target: number, frames: EngineFrame[]) {
+    let held: number | null = null;
+    return frames.map((f, i) => {
+      const seen = frames.slice(0, i + 1);
+      held = nextHeldMidi(seen, f.t, held);
+      return { t: f.t, held, centre: laneCentre(target, seen, f.t, true, held) };
+    });
+  }
+
+  test("a stray tail in another octave doesn't become the held octave", () => {
+    const steps = play(57, [...run(0, 1, 45.2), ...run(1, 0.05, 57.4), ...run(1.05, 2, null)]);
+    expect(new Set(steps.map((s) => s.centre))).toEqual(new Set([45]));
+    expect(steps.at(-1)!.held).toBeCloseTo(45.2);
+  });
+
+  test("a very short first sound moves the lane only while it is in the window", () => {
+    const steps = play(57, [...run(0, 0.1, 45.2), ...run(0.1, 1.5, null)]);
+    expect(steps.every((s) => s.held === null)).toBe(true);
+    expect(steps.filter((s) => s.t < 1).every((s) => s.centre === 45)).toBe(true);
+    expect(steps.at(-1)!.centre).toBe(57);
+  });
+
+  test("less than 0.3 s of voice doesn't replace a held value", () => {
+    expect(nextHeldMidi(run(0, 0.2, 57.4), 0.2, 45.2)).toBe(45.2);
+    expect(laneCentre(57, run(0, 0.2, 57.4), 0.2, true, 45.2)).toBe(45);
+  });
+
+  test("0.3 s or more of voice replaces it", () => {
+    expect(nextHeldMidi(run(0, 0.35, 57.4), 0.35, 45.2)).toBeCloseTo(57.4);
   });
 });

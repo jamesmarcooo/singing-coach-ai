@@ -1,13 +1,7 @@
 import { useEffect, useRef } from "react";
 import { en } from "../../i18n/en";
 import type { FrameRing } from "./frame-ring";
-import {
-  clampedLatestT,
-  laneCentre,
-  layoutPitchLine,
-  recentVoicedMedian,
-  viewRange,
-} from "./layout";
+import { clampedLatestT, laneCentre, layoutPitchLine, nextHeldMidi, viewRange } from "./layout";
 
 export const HISTORY_SEC = 10;
 /** Semitones shown above and below the target at minimum; the view grows to fit the voice. */
@@ -73,10 +67,11 @@ export function PitchLine({
         held.clears = ring.clears;
         held.midi = null;
       }
-      if (octaveFold) held.midi = recentVoicedMedian(frames, now) ?? held.midi;
-      // held.midi already includes this window, so laneCentre needn't take the median again.
+      if (octaveFold) held.midi = nextHeldMidi(frames, now, held.midi);
+      // A held value already accounts for this window; without one, laneCentre reads the frames.
+      const laneFrames = held.midi === null ? frames : NO_FRAMES;
       const lane =
-        target === null ? null : laneCentre(target, NO_FRAMES, now, octaveFold, held.midi);
+        target === null ? null : laneCentre(target, laneFrames, now, octaveFold, held.midi);
       const range = viewRange(frames, {
         now,
         historySec: HISTORY_SEC,
