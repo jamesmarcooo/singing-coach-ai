@@ -3,7 +3,9 @@
  *
  * A stable note is a run of consecutive voiced frames lasting ≥ minSec (0.3 s) in which every
  * frame stays within ±tolCents (50) of the run's own median (the whole run's, so a vibrato whose
- * partial cycles would drift from a running median still counts). A run's length is last frame t −
+ * partial cycles would drift from a running median still counts). Within each voiced stretch the
+ * longest such run is taken first, then the frames left and right of it are split the same way,
+ * so an onset scoop can't cut the held note short. A run's length is last frame t −
  * first frame t. The median is the middle element (the lower middle one for an even count): with
  * an averaged median, a run split half and half between two notes 80 cents apart would sit 40
  * cents from both and count as one note; with a middle element it is two notes, as it should be.
@@ -48,61 +50,186 @@ const DEFAULT_TARGET_TOL_CENTS = 100;
 /** A stable run as frame indices [start, end] (inclusive) into the input array. */
 type Segment = { start: number; end: number; median: number };
 
-/** The middle element: the lower of the two middle values for an even count (see file comment). */
-function medianOf(sorted: readonly number[]): number {
-  return sorted[(sorted.length - 1) >> 1]!;
+/**
+ * Search state for one `stableNotes`/`judgeSustain` call: the frames' MIDI values and times as
+ * typed arrays, and two heaps for a running lower median. `low` (a max-heap) holds the smaller
+ * half plus one extra for an odd count, so its top is the middle element (the lower middle one
+ * for an even count); `high` is a min-heap. A push is O(log n), the median O(1).
+ */
+type Search = {
+  midi: Float64Array;
+  t: Float64Array;
+  low: Float64Array;
+  high: Float64Array;
+  minSec: number;
+  tol: number;
+};
+
+/** Heap push; sign 1 = max-heap, −1 = min-heap. Returns the new size. */
+function heapPush(heap: Float64Array, size: number, v: number, sign: number): number {
+  let i = size;
+  while (i > 0) {
+    const parent = (i - 1) >> 1;
+    const p = heap[parent]!;
+    if (sign * (p - v) >= 0) break;
+    heap[i] = p;
+    i = parent;
+  }
+  heap[i] = v;
+  return size + 1;
 }
 
-/** Inserts `v` in order. */
-function insertSorted(sorted: number[], v: number): void {
-  let lo = 0;
-  let hi = sorted.length;
-  while (lo < hi) {
-    const m = (lo + hi) >> 1;
-    if (sorted[m]! < v) lo = m + 1;
-    else hi = m;
+/** Removes the heap's top; sign as in `heapPush`. Returns the new size. */
+function heapPop(heap: Float64Array, size: number, sign: number): number {
+  const n = size - 1;
+  const v = heap[n]!;
+  let i = 0;
+  for (;;) {
+    let child = 2 * i + 1;
+    if (child >= n) break;
+    if (child + 1 < n && sign * (heap[child + 1]! - heap[child]!) > 0) child++;
+    const c = heap[child]!;
+    if (sign * (c - v) <= 0) break;
+    heap[i] = c;
+    i = child;
   }
-  sorted.splice(lo, 0, v);
+  if (n > 0) heap[i] = v;
+  return n;
 }
 
 /**
- * Maximal windows, each checked against its own whole-window median. From a start frame the
- * window grows while its spread (max − min) is ≤ 2 × tol: past that no larger window can be valid.
- * The longest valid window seen (every frame within ±tol of that window's median) is kept. If it
- * lasts ≥ minSec it is a stable note and the next search starts after it; otherwise the start
- * moves on by one frame. Unvoiced frames end a window.
+ * For each start in [from, to], the last end whose window has spread (max − min) ≤ `limit`: no
+ * window reaching further can be valid. Two monotone deques, O(n).
  */
-function segments(frames: readonly EngineFrame[], minSec: number, tolCents: number): Segment[] {
-  const tol = tolCents / 100;
-  const out: Segment[] = [];
-  let start = 0;
-  while (start < frames.length) {
-    if (frames[start]!.midi === null) {
-      start++;
-      continue;
+function spreadReach(midi: Float64Array, from: number, to: number, limit: number): Int32Array {
+  const m = to - from + 1;
+  const reach = new Int32Array(m);
+  const maxQ = new Int32Array(m);
+  const minQ = new Int32Array(m);
+  let maxHead = 0;
+  let maxTail = 0;
+  let minHead = 0;
+  let minTail = 0;
+  let end = from - 1;
+  for (let start = from; start <= to; start++) {
+    while (maxHead < maxTail && maxQ[maxHead]! < start) maxHead++;
+    while (minHead < minTail && minQ[minHead]! < start) minHead++;
+    while (end < to) {
+      const v = midi[end + 1]!;
+      const max = maxHead < maxTail ? Math.max(midi[maxQ[maxHead]!]!, v) : v;
+      const min = minHead < minTail ? Math.min(midi[minQ[minHead]!]!, v) : v;
+      if (max - min > limit) break;
+      end++;
+      while (maxHead < maxTail && midi[maxQ[maxTail - 1]!]! <= v) maxTail--;
+      maxQ[maxTail++] = end;
+      while (minHead < minTail && midi[minQ[minTail - 1]!]! >= v) minTail--;
+      minQ[minTail++] = end;
     }
-    const sorted: number[] = [];
-    let best = -1;
-    let bestMedian = 0;
-    for (let end = start; end < frames.length; end++) {
-      const midi = frames[end]!.midi;
-      if (midi === null) break;
-      insertSorted(sorted, midi);
-      const min = sorted[0]!;
-      const max = sorted[sorted.length - 1]!;
-      if (max - min > 2 * tol) break;
-      const median = medianOf(sorted);
+    reach[start - from] = end;
+  }
+  return reach;
+}
+
+/**
+ * The longest valid window in [from, to] (all voiced): every frame within ±tol of the window's
+ * own median. Ties go to the earliest. Null when none is at least minSec long.
+ *
+ * Pruning: a start's window grows only as far as its spread stays ≤ 2 × tol (past that no window
+ * can be valid), and starts are tried longest reach first, stopping once none can beat the best.
+ */
+function longestWindow(s: Search, from: number, to: number): Segment | null {
+  const { midi, t, low, high, tol } = s;
+  const reach = spreadReach(midi, from, to, 2 * tol);
+  const m = to - from + 1;
+  const potentials = new Float64Array(m);
+  const starts = new Array<number>(m);
+  for (let i = 0; i < m; i++) {
+    starts[i] = from + i;
+    potentials[i] = t[reach[i]!]! - t[from + i]!;
+  }
+  starts.sort((a, b) => potentials[b - from]! - potentials[a - from]! || a - b);
+
+  let best: Segment | null = null;
+  let bestStart = -1;
+  let bestLen = s.minSec;
+
+  for (const start of starts) {
+    const potential = potentials[start - from]!;
+    if (potential < bestLen) break;
+    // Equal length only wins as an earlier start; starts are sorted by index within a tie.
+    if (best !== null && potential === bestLen && start > bestStart) continue;
+    let lowSize = 0;
+    let highSize = 0;
+    let min = Infinity;
+    let max = -Infinity;
+    const last = reach[start - from]!;
+    const t0 = t[start]!;
+    for (let end = start; end <= last; end++) {
+      const v = midi[end]!;
+      if (lowSize === 0 || v <= low[0]!) lowSize = heapPush(low, lowSize, v, 1);
+      else highSize = heapPush(high, highSize, v, -1);
+      if (lowSize > highSize + 1) {
+        const top = low[0]!;
+        lowSize = heapPop(low, lowSize, 1);
+        highSize = heapPush(high, highSize, top, -1);
+      } else if (highSize > lowSize) {
+        const top = high[0]!;
+        highSize = heapPop(high, highSize, -1);
+        lowSize = heapPush(low, lowSize, top, 1);
+      }
+      if (v < min) min = v;
+      if (v > max) max = v;
+      const len = t[end]! - t0;
+      const beats =
+        best === null ? len >= bestLen : len > bestLen || (len === bestLen && start < bestStart);
+      if (!beats) continue;
+      const median = low[0]!;
       if (max - median <= tol && median - min <= tol) {
-        best = end;
-        bestMedian = median;
+        best = { start, end, median };
+        bestStart = start;
+        bestLen = len;
       }
     }
-    if (best >= 0 && frames[best]!.t - frames[start]!.t >= minSec) {
-      out.push({ start, end: best, median: bestMedian });
-      start = best + 1;
-    } else {
-      start++;
+  }
+  return best;
+}
+
+/** Longest valid window first, then the same on the frames to its left and right (in time order). */
+function splitStretch(s: Search, from: number, to: number, out: Segment[]): void {
+  if (from > to) return;
+  const best = longestWindow(s, from, to);
+  if (best === null) return;
+  splitStretch(s, from, best.start - 1, out);
+  out.push(best);
+  splitStretch(s, best.end + 1, to, out);
+}
+
+/** Stable notes in time order: each voiced stretch is split longest-window-first. */
+function segments(frames: readonly EngineFrame[], minSec: number, tolCents: number): Segment[] {
+  const n = frames.length;
+  const s: Search = {
+    midi: new Float64Array(n),
+    t: new Float64Array(n),
+    low: new Float64Array(n),
+    high: new Float64Array(n),
+    minSec,
+    tol: tolCents / 100,
+  };
+  for (let i = 0; i < n; i++) {
+    s.midi[i] = frames[i]!.midi ?? NaN;
+    s.t[i] = frames[i]!.t;
+  }
+  const out: Segment[] = [];
+  let i = 0;
+  while (i < n) {
+    if (frames[i]!.midi === null) {
+      i++;
+      continue;
     }
+    let end = i;
+    while (end + 1 < n && frames[end + 1]!.midi !== null) end++;
+    splitStretch(s, i, end, out);
+    i = end + 1;
   }
   return out;
 }

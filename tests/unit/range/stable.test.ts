@@ -1,6 +1,7 @@
+import * as fc from "fast-check";
 import { describe, expect, test } from "vitest";
 import { judgeSustain, stableNotes } from "../../../src/domain/range/stable";
-import { held, HOP_SEC, unvoiced, vibratoNote } from "./frames";
+import { frames, held, HOP_SEC, unvoiced, vibratoNote } from "./frames";
 
 describe("stableNotes", () => {
   test("0.4 s at 50 ± 20 cents is one note with median 50", () => {
@@ -55,6 +56,66 @@ describe("stableNotes", () => {
         expect(notes[0]!.endT - notes[0]!.startT).toBeGreaterThan(2.4);
       }
     });
+  });
+
+  test("property: the longest note equals the brute-force longest valid window", async () => {
+    const minSec = 8 * HOP_SEC;
+    const tol = 0.5;
+    /** Middle element (lower middle for an even count), the convention in stable.ts. */
+    const valid = (xs: number[]) => {
+      const sorted = [...xs].sort((a, b) => a - b);
+      const median = sorted[(sorted.length - 1) >> 1]!;
+      return sorted[sorted.length - 1]! - median <= tol && median - sorted[0]! <= tol;
+    };
+    const oracle = (midis: (number | null)[], t: readonly number[]) => {
+      let best = 0;
+      for (let i = 0; i < midis.length; i++) {
+        for (let j = i; j < midis.length && midis[j] !== null; j++) {
+          const len = t[j]! - t[i]!;
+          if (len >= minSec && len > best && valid(midis.slice(i, j + 1) as number[])) best = len;
+        }
+      }
+      return best;
+    };
+    // fast-check 5: assert returns a promise, so it must be awaited.
+    await fc.assert(
+      fc.property(
+        // Chunks of near-constant pitch (and the odd unvoiced chunk): scoops and steps, not just noise.
+        fc
+          .array(
+            fc.record({
+              value: fc.option(fc.double({ min: 54.2, max: 55.8, noNaN: true }), { freq: 10 }),
+              length: fc.integer({ min: 1, max: 14 }),
+              jitter: fc.double({ min: 0, max: 0.25, noNaN: true }),
+            }),
+            { maxLength: 8 },
+          )
+          .map((chunks) =>
+            chunks.flatMap(({ value, length, jitter }) =>
+              Array.from({ length }, (_, i) =>
+                value === null ? null : value + jitter * Math.sin(i * 1.3),
+              ),
+            ),
+          ),
+        (midis) => {
+          const f = frames(0, midis.length * HOP_SEC, (i) => midis[i] ?? null);
+          const notes = stableNotes(f, "r", { minSec });
+          const longest = Math.max(0, ...notes.map((n) => n.endT - n.startT));
+          expect(longest).toBeCloseTo(
+            oracle(
+              midis,
+              f.map((x) => x.t),
+            ),
+            9,
+          );
+          for (const n of notes) expect(n.endT - n.startT).toBeGreaterThanOrEqual(minSec);
+          for (let k = 1; k < notes.length; k++) {
+            expect(notes[k]!.startT).toBeGreaterThan(notes[k - 1]!.endT);
+          }
+        },
+      ),
+      { numRuns: 400 },
+    );
   });
 
   test("a glide yields no stable note", () => {
@@ -120,6 +181,27 @@ describe("judgeSustain", () => {
       expect(r.sdCents).toBeGreaterThan(27);
       expect(r.sdCents).toBeLessThanOrEqual(30);
     }
+  });
+
+  /** A 0.3 s linear scoop up from `fromSemitones` below the target, then a vibrato hold on it. */
+  const scoopThenHold = (fromSemitones: number, depthCents: number, phase: number) => {
+    const scoop = frames(0.3, 0.3, (i) => target - fromSemitones * (1 - (i * HOP_SEC) / 0.3));
+    return [...unvoiced(0, 0.3), ...scoop, ...vibratoNote(0.6, 1.8, target, depthCents, phase)];
+  };
+
+  test.each([0, 1, 2])(
+    "a scoop from −1 semitone into a ±40¢ hold is judged on the whole hold (phase %i)",
+    (phase) => {
+      const r = judgeSustain(scoopThenHold(1, 40, phase), "s1", target, 0);
+      expect(r.heldSec).toBeGreaterThanOrEqual(1.5);
+      expect(r.success).toBe(true);
+    },
+  );
+
+  test("a scoop from −0.6 semitone into a ±20¢ hold is judged on the whole hold", () => {
+    const r = judgeSustain(scoopThenHold(0.6, 20, 4), "s1", target, 0);
+    expect(r.heldSec).toBeGreaterThanOrEqual(1.5);
+    expect(r.success).toBe(true);
   });
 
   test("σ above maxSdCents is not a success", () => {
