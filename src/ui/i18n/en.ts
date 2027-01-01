@@ -107,7 +107,7 @@ export const en = {
   /** Ready step, above baselineHum: frames the games before Start (developer to render). */
   baselineIntro:
     "Two short games: I play a note and you sing it back, then you tell me which of two notes is higher. It isn't a test. It just shows us where you're starting.",
-  baselineHum: "Hum any comfortable note, nice and easy, for about 3 seconds.",
+  baselineHum: "First, hum any comfortable note, nice and easy, for about 3 seconds.",
   baselineHumAgain: "Let's try that once more: a relaxed, steady hum on any note.",
   baselineListen: "Listen to this note…",
   baselineYourTurn:
