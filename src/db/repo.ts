@@ -98,6 +98,11 @@ export interface Repo {
      * their note events, the note_stats updates (the events applied to the stored rows; notes with
      * no row start at their prior from this analysis) and profile.speaking_midi. Call it only when
      * the test completes: an abandoned test writes nothing. Returns the range_result id.
+     *
+     * A weekly decay that is due (as in `voiceModel.load`) is applied in the same transaction
+     * before the events, so the fresh evidence is never decayed as old. `nowIso` (default: the
+     * clock) stamps created_at, lastSeen and the decay. Throws, writing nothing, if an attempt's
+     * sessionId isn't `sessionId`.
      */
     saveCompleted(input: SaveRangeInput): Promise<number>;
     /** The newest range result whose session was ended; an unfinished run does not count. */
@@ -107,7 +112,7 @@ export interface Repo {
     /**
      * The per-semitone stats. Applies the weekly decay lazily: ×0.97 per whole week since
      * settings.voiceModelDecayedAt, persisted with the timestamp advanced by those weeks, in one
-     * transaction. A missing or unreadable timestamp is set to `nowIso` with no decay.
+     * transaction. A missing, unreadable or future timestamp is set to `nowIso` with no decay.
      */
     load(nowIso: string): Promise<Map<number, NoteStat>>;
   };
@@ -126,6 +131,8 @@ export type SaveRangeInput = {
   voiceType: VoiceTypeGuess;
   speakingMidi: number;
   attempts: readonly { attempt: NewAttempt; notes: readonly NewNoteEvent[] }[];
+  /** ISO time of the save; defaults to the clock. */
+  nowIso?: string;
 };
 export type StoredRangeResult = RangeAnalysis & { voiceType: VoiceTypeGuess; createdAt: string };
 
@@ -326,6 +333,30 @@ async function writeSetting<K extends keyof Settings>(
     .execute();
 }
 
+/**
+ * The voice model's lazy weekly decay; run it inside a transaction. Returns the stats as they now
+ * stand. With a whole week or more since settings.voiceModelDecayedAt, α and β decay once per
+ * week and the stamp advances by those weeks only, so the remainder counts towards the next decay.
+ * A missing, unreadable or future stamp (a clock that went backwards) is set to `nowIso`, with no
+ * decay.
+ */
+async function decayIfDue(conn: Kysely<DB>, nowIso: string): Promise<Map<number, NoteStat>> {
+  const stats = await readNoteStats(conn);
+  const stamp = await readSetting(conn, "voiceModelDecayedAt");
+  const since = typeof stamp === "string" ? Date.parse(stamp) : Number.NaN;
+  const nowMs = Date.parse(nowIso);
+  if (!Number.isFinite(since) || since > nowMs) {
+    await writeSetting(conn, "voiceModelDecayedAt", nowIso);
+    return stats;
+  }
+  const weeks = Math.floor((nowMs - since) / WEEK_MS);
+  if (!(weeks >= 1)) return stats;
+  const decayed = decay(stats, weeks);
+  for (const stat of decayed.values()) await writeNoteStat(conn, stat);
+  await writeSetting(conn, "voiceModelDecayedAt", new Date(since + weeks * WEEK_MS).toISOString());
+  return decayed;
+}
+
 /** Migrates the database, then returns the repository over it. Call once per client. */
 export async function createSqliteRepo(
   client: Pick<DbClient, "query" | "exportBytes" | "importBytes" | "inspectBytes">,
@@ -463,7 +494,10 @@ export async function createSqliteRepo(
     range: {
       saveCompleted(input) {
         return db.transaction().execute(async (trx) => {
-          const createdAt = now();
+          if (input.attempts.some((a) => a.attempt.sessionId !== input.sessionId)) {
+            throw new Error("saveCompleted: every attempt must belong to the range test's session");
+          }
+          const createdAt = input.nowIso ?? now();
           const { analysis } = input;
           const { id } = await trx
             .insertInto("range_result")
@@ -481,9 +515,9 @@ export async function createSqliteRepo(
             .returning("id")
             .executeTakeFirstOrThrow();
 
-          // Range sustains are never octave-folded, so every note event updates the model. The
-          // events go onto the stored rows as they are; load() owns the decay.
-          const stored = await readNoteStats(trx);
+          // Range sustains are never octave-folded, so every note event updates the model. A due
+          // decay goes first, so the new events are never decayed as old evidence.
+          const stored = await decayIfDue(trx, createdAt);
           const updated = applyEvents(
             stored,
             input.attempts.flatMap((a) => a.notes),
@@ -523,26 +557,7 @@ export async function createSqliteRepo(
 
     voiceModel: {
       load(nowIso) {
-        return db.transaction().execute(async (trx) => {
-          const stats = await readNoteStats(trx);
-          const stamp = await readSetting(trx, "voiceModelDecayedAt");
-          const since = typeof stamp === "string" ? Date.parse(stamp) : Number.NaN;
-          if (!Number.isFinite(since)) {
-            await writeSetting(trx, "voiceModelDecayedAt", nowIso);
-            return stats;
-          }
-          const weeks = Math.floor((Date.parse(nowIso) - since) / WEEK_MS);
-          if (!(weeks >= 1)) return stats;
-          const decayed = decay(stats, weeks);
-          for (const stat of decayed.values()) await writeNoteStat(trx, stat);
-          // Advance by whole weeks only, so the remainder counts towards the next decay.
-          await writeSetting(
-            trx,
-            "voiceModelDecayedAt",
-            new Date(since + weeks * WEEK_MS).toISOString(),
-          );
-          return decayed;
-        });
+        return db.transaction().execute((trx) => decayIfDue(trx, nowIso));
       },
     },
 

@@ -216,6 +216,82 @@ describe("range.saveCompleted", () => {
     });
   });
 
+  describe("a weekly decay that is due is applied first, inside the save", () => {
+    const WEEK = 7 * 24 * 60 * 60 * 1000;
+    const t0 = "2027-01-01T00:00:00.000Z";
+    const weeksAfter = (w: number) => new Date(Date.parse(t0) + w * WEEK).toISOString();
+
+    async function seed(stamp: string) {
+      await repo.settings.set("voiceModelDecayedAt", stamp);
+      await client.query(
+        "INSERT INTO note_stats (midi, alpha, beta, sum_abs_cents, n, bias_cents, last_seen) VALUES (52, 10, 2, 40, 4, 5, '2026-12-01T00:00:00.000Z'), (70, 1, 1, 0, 0, 0, NULL)",
+      );
+    }
+    const onlyNote52 = (sessionId: number) => ({
+      attempts: [{ attempt: rangeAttempt(sessionId, 52), notes: [sustain(52, 0.9, 10)] }],
+    });
+
+    it("a stamp 3 weeks old: older rows decay once, the fresh event never", async () => {
+      const sessionId = await repo.sessions.start("L0");
+      await seed(t0);
+      const nowIso = weeksAfter(3);
+      await repo.range.saveCompleted({ ...input(sessionId, onlyNote52(sessionId)), nowIso });
+
+      const f = 0.97 ** 3;
+      const stats = await noteStats();
+      expect(stats[0]!.alpha as number).toBeCloseTo(10 * f + 1, 10);
+      expect(stats[0]!.beta as number).toBeCloseTo(2 * f, 10);
+      expect(stats[0]!.last_seen).toBe(nowIso);
+      expect(stats[1]!.alpha as number).toBeCloseTo(f, 10);
+      expect(await repo.settings.get("voiceModelDecayedAt")).toBe(nowIso);
+      expect((await rows("SELECT created_at FROM range_result"))[0]!.created_at).toBe(nowIso);
+
+      // A load later the same week finds nothing due: the fresh hit is kept whole.
+      const loaded = await repo.voiceModel.load(
+        new Date(Date.parse(nowIso) + WEEK / 2).toISOString(),
+      );
+      expect(loaded.get(52)!.alpha).toBeCloseTo(10 * f + 1, 10);
+      expect(loaded.get(70)!.alpha).toBeCloseTo(f, 10);
+    });
+
+    it("a future stamp is set back to now, with no decay", async () => {
+      const sessionId = await repo.sessions.start("L0");
+      await seed(weeksAfter(4));
+      await repo.range.saveCompleted({ ...input(sessionId, onlyNote52(sessionId)), nowIso: t0 });
+      const stats = await noteStats();
+      expect(stats[0]).toMatchObject({ alpha: 11, beta: 2 });
+      expect(stats[1]).toMatchObject({ alpha: 1, beta: 1 });
+      expect(await repo.settings.get("voiceModelDecayedAt")).toBe(t0);
+    });
+
+    it("nowIso defaults to the real clock", async () => {
+      const sessionId = await repo.sessions.start("L0");
+      const before = Date.now();
+      await repo.range.saveCompleted(input(sessionId));
+      const created = Date.parse(
+        (await rows("SELECT created_at FROM range_result"))[0]!.created_at as string,
+      );
+      expect(created).toBeGreaterThanOrEqual(before);
+      expect(created).toBeLessThanOrEqual(Date.now());
+    });
+  });
+
+  it("rejects an attempt from another session and writes nothing", async () => {
+    const sessionId = await repo.sessions.start("L0");
+    const other = await repo.sessions.start("L0");
+    const good = input(sessionId);
+    const mixed = {
+      ...good,
+      attempts: [...good.attempts, { attempt: rangeAttempt(other, 60), notes: [sustain(60, 0.9)] }],
+    };
+    await expect(repo.range.saveCompleted(mixed)).rejects.toThrow(/session/);
+    expect(await rows("SELECT * FROM range_result")).toEqual([]);
+    expect(await rows("SELECT * FROM attempt")).toEqual([]);
+    expect(await rows("SELECT * FROM note_event")).toEqual([]);
+    expect(await noteStats()).toEqual([]);
+    expect(await repo.profile.get()).toBeNull();
+  });
+
   it("creates the profile when none exists and updates speaking pitch when it does", async () => {
     const sessionId = await repo.sessions.start("L0");
     await repo.range.saveCompleted(input(sessionId, { speakingMidi: 51 }));
@@ -236,8 +312,11 @@ describe("range.saveCompleted", () => {
     await client.query(
       "INSERT INTO note_stats (midi, alpha, beta, sum_abs_cents, n, bias_cents, last_seen) VALUES (52, 10, 2, 40, 4, 5, '2026-12-01T00:00:00.000Z')",
     );
+    // A decay is due (3 weeks), so the save decays first; that must roll back too.
+    const stamp = "2026-12-01T00:00:00.000Z";
+    await repo.settings.set("voiceModelDecayedAt", stamp);
     const statsBefore = await noteStats();
-    const good = input(sessionId);
+    const good = { ...input(sessionId), nowIso: "2026-12-22T00:00:00.000Z" };
     const broken = {
       ...good,
       attempts: [
@@ -254,10 +333,13 @@ describe("range.saveCompleted", () => {
     expect(await rows("SELECT * FROM note_event")).toEqual([]);
     expect(await noteStats()).toEqual(statsBefore);
     expect((await repo.profile.get())?.speakingMidi).toBe(50);
+    expect(await repo.settings.get("voiceModelDecayedAt")).toBe(stamp);
 
     // The connection is usable afterwards.
     await repo.range.saveCompleted(good);
     expect(await rows("SELECT * FROM range_result")).toHaveLength(1);
+    // ...and the same save does decay when it succeeds.
+    expect(await repo.settings.get("voiceModelDecayedAt")).toBe(good.nowIso);
   });
 });
 
@@ -415,10 +497,10 @@ describe("voiceModel.load", () => {
     expect(await repo.settings.get("voiceModelDecayedAt")).toBe(at(200));
   });
 
-  it("a clock that went backwards decays nothing", async () => {
+  it("a clock that went backwards decays nothing and sets a future stamp back to now", async () => {
     await seedStats();
     expect((await repo.voiceModel.load(at(-30))).get(50)!.alpha).toBe(10);
-    expect(await repo.settings.get("voiceModelDecayedAt")).toBe(start);
+    expect(await repo.settings.get("voiceModelDecayedAt")).toBe(at(-30));
   });
 
   it("is empty before any note was sung", async () => {
