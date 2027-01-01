@@ -444,8 +444,8 @@ Also read:
   - `rangeCooldown` "Nice work. A 30-second cool-down helps your voice recover."
   - `rangeSaving` "Working out your range…"
 
-- [ ] **Step 1: Write the failing unit tests** for `initialRangeState`: no warm-up → locked; 29 min ago → intro; 31 min ago → locked.
-- [ ] **Step 2: Write the failing e2e tests** (`?debug=1&fast=1`; fast shortens the speak, siren and window steps proportionally but keeps the 1.5 s hold):
+- [x] **Step 1: Write the failing unit tests** for `initialRangeState`: no warm-up → locked; 29 min ago → intro; 31 min ago → locked.
+- [x] **Step 2: Write the failing e2e tests** (`?debug=1&fast=1`; fast shortens the speak, siren and window steps proportionally but keeps the 1.5 s hold):
   - `locked without a recent warm-up`: `#/range` shows `rangeLocked`; "Warm up first" → complete the warm-up → back on `#/range` at `intro`.
   - `baritone singer completes the test` (`singer=baritone`, with a warm-up done through the debug hook):
     - after Start, the flow reaches `#/range/result`;
@@ -455,9 +455,9 @@ Also read:
   - `learner stop ends a phase`: pressing "That's enough" during the upward sustains moves to the downward ones; pressing it again goes to cool-down.
   - `silent singer still gets a result` (`singer=silent`): it reaches the result with `full: null`, and the result copy asks for more singing next time (Task 8).
   - `reload mid-test writes nothing`: reload during sustains → no `range_result`, and `note_stats` has no rows.
-- [ ] **Step 3: Run the tests.** Expected: FAIL. **Step 4: Implement.** **Step 5: Run the tests.** Expected: PASS.
-- [ ] **Step 6: Voice-coach review** of all range copy and pacing (from e2e screenshots under `test-results/range/`). Apply its edits.
-- [ ] **Step 7: Commit.** `git commit -m "Add the guided range test with H2/H3/H5 safeguards"`
+- [x] **Step 3: Run the tests.** Expected: FAIL. **Step 4: Implement.** **Step 5: Run the tests.** Expected: PASS.
+- [x] **Step 6: Voice-coach review** of all range copy and pacing (from e2e screenshots under `test-results/range/`). Apply its edits.
+- [x] **Step 7: Commit.** `git commit -m "Add the guided range test with H2/H3/H5 safeguards"`
 
 ---
 
