@@ -212,3 +212,42 @@ test.describe("mid-session loss", () => {
     await expect(page.getByRole("alert")).toHaveCount(0);
   });
 });
+
+test.describe("saved mic settings (I3)", () => {
+  /** Saves a mic choice, then remounts practice so it reads the saved value. */
+  async function saveAndRemount(page: Page, micDeviceId: string) {
+    await page.evaluate(async (id) => {
+      await window.__scai!.repo!.settings.set("micDeviceId", id);
+      window.location.hash = "#/settings";
+    }, micDeviceId);
+    await expect(page.getByRole("heading", { name: en.settingsTitle })).toBeVisible();
+    await page.evaluate(() => (window.location.hash = "#/practice"));
+  }
+
+  test("practice opens the mic saved by the mic check", async ({ page }) => {
+    await skipFirstRun(page);
+    const ids = await page.evaluate(async () =>
+      (await navigator.mediaDevices.enumerateDevices())
+        .filter((d) => d.kind === "audioinput")
+        .map((d) => d.deviceId),
+    );
+    // Chromium's fake device list has more than one input; save one that isn't the first.
+    expect(ids.length).toBeGreaterThan(1);
+    const saved = ids.at(-1)!;
+    await saveAndRemount(page, saved);
+    await startButton(page).click();
+    await expect(page.getByTestId("readout")).toContainText("A3", { timeout: 3000 });
+    const used = await page.evaluate(
+      () => window.__scai!.engine.stream!.getAudioTracks()[0]!.getSettings().deviceId,
+    );
+    expect(used).toBe(saved);
+  });
+
+  test("a saved mic that has gone falls back to the default mic", async ({ page }) => {
+    await skipFirstRun(page);
+    await saveAndRemount(page, "unplugged-device-id");
+    await startButton(page).click();
+    await expect(page.getByTestId("readout")).toContainText("A3", { timeout: 3000 });
+    await expect(page.getByRole("alert")).toHaveCount(0);
+  });
+});
