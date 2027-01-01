@@ -79,3 +79,9 @@ npm run fixtures     # generate synthetic test WAVs
 ```
 
 In a container with a preinstalled Chromium: `PW_CHROMIUM_PATH=<path to chromium> npm run test:e2e -- --trace off`.
+
+Debug URL flags (for e2e tests and manual checks; e.g. `http://localhost:5173/?debug=1&fast=1&seed=1#/baseline`):
+
+- `?debug=1`: exposes `window.__scai` (`engine`, `tone`, `measureLatency`, and once the DB opens, `repo` and `sql` for row assertions). The other flags need it.
+- `&fast=1`: shortens timed steps: each warm-up card and the result-screen cool-down last 1 s; the baseline hum capture and each pitch-match listening window last 1.5 s. Reference tones keep their length.
+- `&seed=<n>`: seeds the PRNG (mulberry32) used for random choices, e.g. the listening check's base notes, so runs are repeatable. Without it they use the clock.

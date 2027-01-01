@@ -20,3 +20,21 @@ npm run dev
 ```
 
 Then open http://localhost:5173 (the mic works on localhost).
+
+## Use it
+
+**The first run.** The first time you open the app it walks you through about 6 minutes of setup:
+
+1. **Welcome**, then **Let's start**.
+2. **Mic check**: say hello at your normal volume and watch the level bar, then stay quiet for 2 seconds while the app listens to the room. If it's noisy you get a tip, and you can carry on anyway. Your mic choice is remembered.
+3. **Warm-up**: four short cards (lip trills, humming glides, optional straw slides, yawn-sighs). You can skip it, but the app asks once first.
+4. **Listen and sing**: hum any comfortable note, then sing back 5 notes played in your own range, then answer a few "which note was higher?" questions.
+5. **Your starting point**: a plain-words summary of how your ear and voice are doing today. The numbers in cents are under **Advanced**. You can do a short cool-down here.
+
+Nothing is sent anywhere: the results are saved in your browser. If you close the tab part-way, the first run starts over next time.
+
+**Free practice.** From Home, choose **Free practice**, pick a target note with − and +, and press **Start**. The line shows your voice against the target as you hum or sing.
+
+**Settings → backup.** Your progress lives only in this browser, so export a backup now and then. In **Settings**, **Export backup** downloads a file; **Import backup** replaces your current progress with one (it asks first, and a file that isn't a valid backup is refused without touching your data). Settings also lets you choose the tone you copy: soft (voice-like) or pure.
+
+To redo the welcome steps, choose **Redo the welcome steps** on Home.
