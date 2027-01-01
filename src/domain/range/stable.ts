@@ -1,12 +1,17 @@
 /**
  * Stable notes and sustain judging for the range test (spec §6.2, Week 3 plan Task 3). Pure.
  *
- * A stable note is a run of consecutive voiced frames lasting ≥ minSec (0.3 s) in which every
- * frame stays within ±tolCents (50) of the run's own median (the whole run's, so a vibrato whose
+ * A stable note is a run of voiced frames lasting ≥ minSec (0.3 s) in which every frame stays
+ * within ±tolCents (50) of the run's own median (the whole run's, so a vibrato whose
  * partial cycles would drift from a running median still counts). Within each voiced stretch the
  * longest such run is taken first, then the frames left and right of it are split the same way,
  * so an onset scoop can't cut the held note short. A run's length is last frame t −
- * first frame t. The median is the middle element (the lower middle one for an even count): with
+ * first frame t.
+ *
+ * A voiced stretch bridges dropouts of up to MAX_GAP_FRAMES unvoiced frames: the engine's median3
+ * only bridges single ones, and at 10 dB SNR two- to four-frame dropouts split real holds. The
+ * unvoiced frames never enter a median, σ or validity check, but the time they span counts
+ * towards a run's length (first to last voiced frame). A longer gap ends the stretch. The median is the middle element (the lower middle one for an even count): with
  * an averaged median, a run split half and half between two notes 80 cents apart would sit 40
  * cents from both and count as one note; with a middle element it is two notes, as it should be.
  *
@@ -63,19 +68,28 @@ const ONSET_MIN_STRETCH_SEC = 0.05;
  */
 const OUTLIER_SHARE = 0.05;
 const MIN_WINDOW_SD_SEC = 0.3;
+/**
+ * The longest run of unvoiced engine frames bridged inside a voiced stretch: 4 hops of 128
+ * samples, about 11 ms at 48 kHz (12 ms at 44.1 kHz). Five or more end the stretch.
+ */
+export const MAX_GAP_FRAMES = 4;
 
-/** A stable run as frame indices [start, end] (inclusive) into the input array. */
+/**
+ * A stable run as indices [start, end] (inclusive) into the input array; both are voiced frames,
+ * and unvoiced frames between them (bridged gaps) are skipped by every statistic.
+ */
 type Segment = { start: number; end: number; median: number };
 
 /**
- * Search state for one `stableNotes`/`judgeSustain` call: the frames' MIDI values and times as
- * typed arrays, and two heaps for a running lower median. `low` (a max-heap) holds the smaller
+ * Search state for one `stableNotes`/`judgeSustain` call: the voiced frames' MIDI values, times
+ * and input indices as typed arrays (unvoiced frames left out, so the search never sees them), and two heaps for a running lower median. `low` (a max-heap) holds the smaller
  * half plus one extra for an odd count, so its top is the middle element (the lower middle one
  * for an even count); `high` is a min-heap. A push is O(log n), the median O(1).
  */
 type Search = {
   midi: Float64Array;
   t: Float64Array;
+  index: Int32Array;
   low: Float64Array;
   high: Float64Array;
   minSec: number;
@@ -217,47 +231,63 @@ function splitStretch(s: Search, from: number, to: number, out: Segment[]): void
   const best = longestWindow(s, from, to);
   if (best === null) return;
   splitStretch(s, from, best.start - 1, out);
-  out.push(best);
+  out.push({ start: s.index[best.start]!, end: s.index[best.end]!, median: best.median });
   splitStretch(s, best.end + 1, to, out);
 }
 
-/** Stable notes in time order: each voiced stretch is split longest-window-first. */
+/**
+ * Stable notes in time order: each voiced stretch (gaps of ≤ MAX_GAP_FRAMES bridged) is split
+ * longest-window-first.
+ */
 function segments(frames: readonly EngineFrame[], minSec: number, tolCents: number): Segment[] {
-  const n = frames.length;
+  let n = 0;
+  for (const f of frames) if (f.midi !== null) n++;
   const s: Search = {
     midi: new Float64Array(n),
     t: new Float64Array(n),
+    index: new Int32Array(n),
     low: new Float64Array(n),
     high: new Float64Array(n),
     minSec,
     tol: tolCents / 100,
   };
-  for (let i = 0; i < n; i++) {
-    s.midi[i] = frames[i]!.midi ?? NaN;
-    s.t[i] = frames[i]!.t;
+  let k = 0;
+  for (let i = 0; i < frames.length; i++) {
+    const midi = frames[i]!.midi;
+    if (midi === null) continue;
+    s.midi[k] = midi;
+    s.t[k] = frames[i]!.t;
+    s.index[k] = i;
+    k++;
   }
+  // Stretches, as ranges of the search arrays: consecutive voiced frames belong together
+  // when at most MAX_GAP_FRAMES unvoiced frames lie between them.
   const out: Segment[] = [];
-  let i = 0;
-  while (i < n) {
-    if (frames[i]!.midi === null) {
-      i++;
-      continue;
-    }
-    let end = i;
-    while (end + 1 < n && frames[end + 1]!.midi !== null) end++;
-    splitStretch(s, i, end, out);
-    i = end + 1;
+  let start = 0;
+  for (let j = 1; j <= n; j++) {
+    if (j < n && s.index[j]! - s.index[j - 1]! - 1 <= MAX_GAP_FRAMES) continue;
+    splitStretch(s, start, j - 1, out);
+    start = j;
   }
   return out;
 }
 
+/** σ in cents of the segment's voiced frames (bridged gaps skipped). */
 function sdCentsOf(frames: readonly EngineFrame[], seg: Segment): number {
   let sum = 0;
-  const n = seg.end - seg.start + 1;
-  for (let i = seg.start; i <= seg.end; i++) sum += frames[i]!.midi!;
+  let n = 0;
+  for (let i = seg.start; i <= seg.end; i++) {
+    const midi = frames[i]!.midi;
+    if (midi === null) continue;
+    sum += midi;
+    n++;
+  }
   const mean = sum / n;
   let sq = 0;
-  for (let i = seg.start; i <= seg.end; i++) sq += (frames[i]!.midi! - mean) ** 2;
+  for (let i = seg.start; i <= seg.end; i++) {
+    const midi = frames[i]!.midi;
+    if (midi !== null) sq += (midi - mean) ** 2;
+  }
   return Math.sqrt(sq / n) * 100;
 }
 
@@ -280,14 +310,19 @@ export function stableNotes(
   return segments(frames, minSec, tolCents).map((seg) => toNote(frames, seg, runId));
 }
 
-/** Start time of the first voiced stretch lasting ≥ ONSET_MIN_STRETCH_SEC; Infinity if none. */
+/**
+ * Start time of the first voiced stretch (gaps of ≤ MAX_GAP_FRAMES bridged) lasting
+ * ≥ ONSET_MIN_STRETCH_SEC; Infinity if none.
+ */
 function onsetTime(frames: readonly EngineFrame[]): number {
   let start: number | null = null;
+  let gap = 0;
   for (const f of frames) {
     if (f.midi === null) {
-      start = null;
+      if (++gap > MAX_GAP_FRAMES) start = null;
       continue;
     }
+    gap = 0;
     start ??= f.t;
     if (f.t - start >= ONSET_MIN_STRETCH_SEC) return start;
   }
@@ -303,14 +338,17 @@ function windowSignals(
   let rmsSum = 0;
   let voicedSec = 0;
   let previousT: number | null = null;
+  let gap = 0;
   for (const f of frames) {
-    if (f.midi === null || f.t < from) {
-      previousT = null;
+    if (f.t < from) continue;
+    if (f.midi === null) {
+      if (++gap > MAX_GAP_FRAMES) previousT = null;
       continue;
     }
+    gap = 0;
     midis.push(f.midi);
     rmsSum += f.rms;
-    // Gaps between voiced stretches don't count towards the duration.
+    // Gaps between voiced stretches don't count towards the duration; bridged dropouts do.
     if (previousT !== null) voicedSec += f.t - previousT;
     previousT = f.t;
   }

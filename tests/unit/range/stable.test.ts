@@ -1,6 +1,6 @@
 import * as fc from "fast-check";
 import { describe, expect, test } from "vitest";
-import { judgeSustain, stableNotes } from "../../../src/domain/range/stable";
+import { judgeSustain, MAX_GAP_FRAMES, stableNotes } from "../../../src/domain/range/stable";
 import { frames, held, HOP_SEC, unvoiced, vibratoNote } from "./frames";
 
 describe("stableNotes", () => {
@@ -39,6 +39,32 @@ describe("stableNotes", () => {
     expect(notes).toHaveLength(2);
   });
 
+  test("a longer note after a shorter one: both are found (the left-hand split)", () => {
+    const notes = stableNotes([...held(0, 0.4, 50), ...held(0.4, 1, 52)], "r1");
+    expect(notes.map((n) => Math.round(n.medianMidi))).toEqual([50, 52]);
+  });
+
+  /** A 2 s hold at `midi` with `gap` unvoiced frames 1 s in. */
+  const gappyHold = (startT: number, midi: number, gap: number) => {
+    const count = Math.round(2 / HOP_SEC);
+    const gapAt = Math.round(1 / HOP_SEC);
+    return frames(startT, count * HOP_SEC, (i) =>
+      i >= gapAt && i < gapAt + gap ? null : midi + 0.1 * Math.sin(i * 0.37),
+    );
+  };
+
+  test.each([2, 4])("a %i-frame dropout inside a hold doesn't split it", (gap) => {
+    const notes = stableNotes(gappyHold(0, 50, gap), "r1");
+    expect(notes).toHaveLength(1);
+    expect(notes[0]!.endT - notes[0]!.startT).toBeGreaterThan(1.95);
+    expect(notes[0]!.medianMidi).toBeCloseTo(50, 1);
+    expect(notes[0]!.sdCents).toBeLessThan(10);
+  });
+
+  test("a 5-frame dropout splits a hold", () => {
+    expect(stableNotes(gappyHold(0, 50, 5), "r1")).toHaveLength(2);
+  });
+
   test("minSec and tolCents can be changed", () => {
     expect(stableNotes(held(0, 0.2, 50), "r1", { minSec: 0.1 })).toHaveLength(1);
     const a = held(0, 0.4, 50);
@@ -67,12 +93,21 @@ describe("stableNotes", () => {
       const median = sorted[(sorted.length - 1) >> 1]!;
       return sorted[sorted.length - 1]! - median <= tol && median - sorted[0]! <= tol;
     };
+    /** Windows start and end on voiced frames and bridge up to MAX_GAP_FRAMES unvoiced ones. */
     const oracle = (midis: (number | null)[], t: readonly number[]) => {
       let best = 0;
       for (let i = 0; i < midis.length; i++) {
-        for (let j = i; j < midis.length && midis[j] !== null; j++) {
+        if (midis[i] === null) continue;
+        let gap = 0;
+        for (let j = i; j < midis.length; j++) {
+          if (midis[j] === null) {
+            if (++gap > MAX_GAP_FRAMES) break;
+            continue;
+          }
+          gap = 0;
           const len = t[j]! - t[i]!;
-          if (len >= minSec && len > best && valid(midis.slice(i, j + 1) as number[])) best = len;
+          const voiced = midis.slice(i, j + 1).filter((m): m is number => m !== null);
+          if (len >= minSec && len > best && valid(voiced)) best = len;
         }
       }
       return best;
@@ -232,6 +267,18 @@ describe("judgeSustain", () => {
     expect(judgeSustain(gappy, "s1", target, 0).windowSdCents).toBeNull();
   });
 
+  test("a bridged dropout counts towards the 0.3 s that σ needs; a longer gap doesn't", () => {
+    // After the trim: 56 voiced frames, a gap, 56 more. Voiced time alone is 110 hops (0.29 s);
+    // with a bridged 4-frame gap the span is 115 hops (0.31 s).
+    const after = (gap: number) =>
+      frames(0.51, (112 + gap) * HOP_SEC, (i) => (i >= 56 && i < 56 + gap ? null : target));
+    const sd = (gap: number) =>
+      judgeSustain([...held(0.3, 0.2, target), ...after(gap)], "s1", target, 0).windowSdCents;
+    expect(sd(4)).not.toBeNull();
+    expect(sd(4)!).toBeCloseTo(0, 5);
+    expect(sd(5)).toBeNull();
+  });
+
   test("±40¢ vibrato at 5.5 Hz on target is a success (σ ≈ 28 cents)", () => {
     for (const phase of [0, 1, 2, 3, 4, 5, 6]) {
       const r = judgeSustain(
@@ -279,6 +326,49 @@ describe("judgeSustain", () => {
     const mid = vibratoNote(0.3, 2.5, target, 35);
     expect(judgeSustain(mid, "s1", target, 0).success).toBe(true);
     expect(judgeSustain(mid, "s1", target, 0, { maxSdCents: 20 }).success).toBe(false);
+  });
+
+  test.each([2, 4])("a %i-frame dropout in a 2 s hold is still a success", (gap) => {
+    const count = Math.round(2 / HOP_SEC);
+    const gapAt = Math.round(1 / HOP_SEC);
+    const hold = frames(0.3, count * HOP_SEC, (i) =>
+      i >= gapAt && i < gapAt + gap ? null : target + 0.1 * Math.sin(i * 0.37),
+    );
+    const r = judgeSustain(hold, "s1", target, 0);
+    expect(r.success).toBe(true);
+    expect(r.heldSec).toBeGreaterThan(1.95);
+  });
+
+  test("a 5-frame dropout halves a 2 s hold: a miss", () => {
+    const count = Math.round(2 / HOP_SEC);
+    const gapAt = Math.round(1 / HOP_SEC);
+    const hold = frames(0.3, count * HOP_SEC, (i) => (i >= gapAt && i < gapAt + 5 ? null : target));
+    expect(judgeSustain(hold, "s1", target, 0).success).toBe(false);
+  });
+
+  test("a dropout of up to 4 frames doesn't restart the onset", () => {
+    // Two 30 ms blips 3 frames apart are one 60 ms stretch, so the onset is 0.3 s and the loud
+    // start of the hold at 0.8 s is past the trim.
+    const a = held(0.3, 0.03, target, 0, -20);
+    const bStart = a[a.length - 1]!.t + 4 * HOP_SEC;
+    const b = held(bStart, 0.03, target, 0, -20);
+    const gapAfter = b[b.length - 1]!.t + HOP_SEC;
+    const f = [
+      ...a,
+      ...unvoiced(a[a.length - 1]!.t + HOP_SEC, 3 * HOP_SEC),
+      ...b,
+      ...unvoiced(gapAfter, 0.8 - gapAfter),
+      ...held(0.8, 0.2, target, 0, -5),
+      ...held(1, 1.5, target, 0, -20),
+    ];
+    expect(judgeSustain(f, "s1", target, 0).meanRmsDb!).toBeGreaterThan(-19);
+    // With a 5-frame gap the onset moves to 0.8 s and the loud part is trimmed off.
+    const spaced = f.map((x) =>
+      x.t > a[a.length - 1]!.t && x.t < b[0]!.t + 1.5 * HOP_SEC + HOP_SEC
+        ? { ...x, midi: null, voiced: false }
+        : x,
+    );
+    expect(judgeSustain(spaced, "s1", target, 0).meanRmsDb!).toBeCloseTo(-20, 5);
   });
 
   test("a note 150 cents off target is a miss", () => {

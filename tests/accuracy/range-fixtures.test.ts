@@ -52,6 +52,11 @@ const SINGERS: Singer[] = [
   },
 ];
 
+/**
+ * No 10 dB cells: there, the siren's short holds at the low extreme are mostly unvoiced, so full
+ * misses its low end by more than 1 semitone (comfortable and the voice type still pass). Pending
+ * an architect ruling; see the Week 3 final-fix report.
+ */
 const CONDITIONS = [48000, 44100].flatMap((sampleRate) =>
   [null, 20].map((snrDb) => ({ sampleRate, snrDb })),
 );
