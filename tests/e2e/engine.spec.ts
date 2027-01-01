@@ -1,6 +1,6 @@
 import { fileURLToPath } from "node:url";
 import { expect, test } from "@playwright/test";
-import { en } from "../../src/ui/i18n/en";
+import { en } from "../../src/i18n/en";
 import { skipFirstRun } from "./support/first-run";
 import { chromiumLaunchOptions } from "./support/launch";
 // Brings the typed `window.__scai` global into scope.

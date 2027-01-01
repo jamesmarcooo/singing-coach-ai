@@ -26,6 +26,11 @@ export interface SessionStore {
    * open, or if `id` is given and isn't the open session's (a screen ending only what it began).
    */
   finish(id?: number): Promise<void>;
+  /**
+   * Writes the voiced seconds counted so far now, keeping the session open (e.g. when a screen
+   * turns the mic off mid-session). No-op if none is open.
+   */
+  flush(): Promise<void>;
 }
 
 export function createSessionStore(
@@ -110,6 +115,8 @@ export function createSessionStore(
       return p;
     },
 
+    flush,
+
     async finish(only) {
       if (opening) await opening.catch(() => {});
       if (id === null || repo === null) return;
@@ -141,10 +148,12 @@ export function useSession(): {
   sessionId: number | null;
   begin(level: Level): Promise<number>;
   finish(id?: number): Promise<void>;
+  flush(): Promise<void>;
 } {
   const repo = useRepo();
   const sessionId = useSyncExternalStore(appSession.subscribe, appSession.getSnapshot);
   const begin = useCallback((level: Level) => appSession.begin(repo, level), [repo]);
   const finish = useCallback((id?: number) => appSession.finish(id), []);
-  return { sessionId, begin, finish };
+  const flush = useCallback(() => appSession.flush(), []);
+  return { sessionId, begin, finish, flush };
 }

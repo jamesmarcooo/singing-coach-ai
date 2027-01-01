@@ -1,4 +1,4 @@
-import type { FeedbackZone } from "../../domain/pitch/feedback";
+import type { FeedbackZone } from "../domain/pitch/feedback";
 
 /** All learner-facing copy (spec §3.4). The voice-coach agent approves changes. */
 export const en = {
@@ -42,8 +42,11 @@ export const en = {
   micCheckGood: "Your mic works and the room is nice and quiet.",
   micCheckHeadphones: "Tip: wired earphones work best, and they let you sing along to songs later.",
   micDeviceLabel: "Microphone",
-  micFallbackNotice:
-    "Your usual microphone isn't connected, so we're using the default one. You can pick another one above.",
+  micFallbackNotice: "Your usual microphone isn't connected, so we're using the default one.",
+  /** After micFallbackNotice on the mic check, which has the mic picker above it. */
+  micFallbackPickAbove: "You can pick another one above.",
+  /** After micFallbackNotice on other screens: a link to the mic check. */
+  micFallbackLink: "Pick another one in the mic check.",
   /** Shown for a mic the browser lists without a name. */
   micDeviceFallback: (n: number) => `Microphone ${n}`,
   /** Label for the level meter (assistive tech). */

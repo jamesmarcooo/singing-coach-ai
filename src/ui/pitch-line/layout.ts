@@ -91,3 +91,74 @@ export function viewRange(
   }
   return { midiLow, midiHigh };
 }
+
+/** How far back the lane looks to find the octave the learner is singing in, in seconds. */
+const LANE_VOICE_SEC = 1;
+
+/** Voice needed in that window before its median is trusted over a held one (§6.2 stable note). */
+const LANE_HOLD_VOICED_SEC = 0.3;
+/** The most voiced time one frame counts for, so a gap in the frames adds none. */
+const MAX_FRAME_SEC = 0.02;
+
+/** Reused on every animation frame, so the median doesn't allocate. */
+let laneScratch = new Float64Array(512);
+/** Voiced seconds in the window recentVoicedMedian last read. */
+let laneVoicedSec = 0;
+
+/** The median voiced midi of the frames in the second up to `now`, or null if there are none. */
+export function recentVoicedMedian(frames: readonly EngineFrame[], now: number): number | null {
+  let n = 0;
+  let prevT: number | null = null;
+  laneVoicedSec = 0;
+  for (const f of frames) {
+    const step = prevT === null ? 0 : Math.min(Math.max(f.t - prevT, 0), MAX_FRAME_SEC);
+    prevT = f.t;
+    if (!f.voiced || f.midi === null || f.t > now || f.t <= now - LANE_VOICE_SEC) continue;
+    if (n === laneScratch.length) {
+      const grown = new Float64Array(n * 2);
+      grown.set(laneScratch);
+      laneScratch = grown;
+    }
+    laneScratch[n++] = f.midi;
+    laneVoicedSec += step;
+  }
+  if (n === 0) return null;
+  // Unused slots sort to the end.
+  laneScratch.fill(Infinity, n).sort();
+  return (laneScratch[(n - 1) >> 1]! + laneScratch[n >> 1]!) / 2;
+}
+
+/**
+ * The median to remember through silence: this window's if it holds enough voice, else `heldMidi`.
+ * So a release glitch, cough or octave slip at the end of a phrase doesn't set the held octave.
+ */
+export function nextHeldMidi(
+  frames: readonly EngineFrame[],
+  now: number,
+  heldMidi: number | null,
+): number | null {
+  const median = recentVoicedMedian(frames, now);
+  return median !== null && laneVoicedSec >= LANE_HOLD_VOICED_SEC ? median : heldMidi;
+}
+
+/**
+ * The midi note to draw the target lane on. With `octaveFold` it is the target moved to the octave
+ * nearest the voice, so the band follows the octave the learner is singing in: the median of the
+ * last second if that holds enough voice, else `heldMidi` (the caller's nextHeldMidi), so the band
+ * doesn't jump at a breath, else whatever voice the last second has. The target itself if there is
+ * none of these. Without `octaveFold`, always the target.
+ */
+export function laneCentre(
+  targetMidi: number,
+  frames: readonly EngineFrame[],
+  now: number,
+  octaveFold: boolean,
+  heldMidi?: number | null,
+): number {
+  if (!octaveFold) return targetMidi;
+  const median = recentVoicedMedian(frames, now);
+  const voice =
+    median !== null && laneVoicedSec >= LANE_HOLD_VOICED_SEC ? median : (heldMidi ?? median);
+  if (voice === null) return targetMidi;
+  return targetMidi + 12 * Math.round((voice - targetMidi) / 12);
+}

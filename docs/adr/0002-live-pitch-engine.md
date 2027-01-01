@@ -457,3 +457,49 @@ This is the re-run PR #11 asked for, with Week 2 Tasks 8–10 complete and the S
 - **Compared with the after-D11 runs:** solo p50 is 25.08 ms, up from 22.2 ms. The cause has not been isolated. Per-trial timings were not recorded, so this run does not show what trial 1 costs with the DB worker starting alongside it (D11).
 - **Action:** no change to any decision or to the gate. Watch the margin at later re-runs. If the gate fails or p95 stays at 27.98 ms or above, log per-trial timings, with and without the DB worker at page load, before changing anything.
 - Back-to-back solo runs can fail at web-server start while the previous preview server is still shutting down. Wait for it to exit; this is not a latency failure.
+
+### Latency margin ruling, Week 3 track A (2027-01-01, commit b861e63)
+
+The Week 3 plan's margin rule triggered: after about 11 min of e2e load, 5 solo runs on `feat/week-3-hygiene` gave p95 27.98, 30.88, 27.98, 27.98, 30.88. The next batch gave 25.08 ×5; main at the same time gave 25.08 ×4 and 30.88 ×1. Track A changed only UI and DB code (i18n move, warm-up and baseline robustness, fallback-mic notice, H2 timestamp query). It made no audio, worklet or probe change; b861e63 only adds `pipelineTrialsMs` to the debug probe report.
+
+Environment: 4-core cloud container, restarted at 07:26 UTC, running the accuracy matrix about 3× slower than the owner's machine (over 200 s against 66 s). GitHub Actions is still unavailable. Command per run: `npx playwright test --project latency --no-deps --trace off`, 5–8 s apart. All readings fall on 2.9 ms steps (19.27, 22.18, 25.08, 27.98, 30.88).
+
+**Per-trial logging, with and without the DB worker** (two consecutive blocks, not interleaved). "Without" made `getAppDb` never settle, which also stops every repo-dependent screen from rendering, so it removes UI work as well as the worker.
+
+| Condition | p95 per run (ms) | Gate fails | Trials ≥ 27.98 | Trial 1 ≥ 27.98 |
+| --- | --- | --- | --- | --- |
+| With DB worker (as committed) | 30.88 ×5 | 5/5 | 26/100, at indexes 1–19 | 3/5 |
+| Without DB worker or repo UI | 30.88, 25.08, 25.08, 22.18, 25.08 | 1/5 | 8/100 | 1/5 |
+
+**Interleaved A/B on an idle machine** (controller). A = main d30feec plus the b861e63 probe patch; B = the branch at b861e63. Alternating A, B, 8 s apart. Both conditions start the DB worker at page load.
+
+| Run | A p95 | A max | B p95 | B max |
+| --- | --- | --- | --- | --- |
+| 1 | 22.18 | 25.08 | 25.08 | 27.98 |
+| 2 | 25.08 | 25.08 | 25.08 | 25.08 |
+| 3 | 25.08 | 25.08 | 22.18 | 22.18 |
+| 4 | 25.08 | 25.08 | 25.08 | 25.08 |
+| 5 | 25.08 | 30.88 | 30.88 | 30.88 |
+
+In run 5 both conditions had a slow trial 1 (A 30.88; B 30.88 in trials 1 and 2). A failed 0/5 and B 1/5, a difference of one run in ten, which is within noise.
+
+**Ruling.**
+
+- **No regression in the branch.** Track A touches no code on the measured path. The only controlled comparison (A/B) cannot tell main from the branch, and main also failed 1 of 5 runs in the earlier batch. The 5/5 failure block came late in a loaded session and was not interleaved, so machine drift is not controlled for. Nothing in the branch needs fixing before merge.
+- **The margin problem is real and predates this PR.** The slow trials track the DB worker and repo-dependent UI, which have been on main since Week 2 Tasks 8–10 (see the re-run above, where solo p50 rose from 22.2 to 25.08 ms). They are spread over all trial indexes, so this is ongoing main-thread or CPU contention during the session, not only D11's start-up cost on trial 1. The effect is in the product, not just the harness, so D12's reasoning does not apply: it must not be removed from the measurement.
+- **The gate is unchanged:** 30 ms, 20 trials, nearest-rank p95, the same probe, and no retries (D12). No warm-up trial (D11).
+- **Before merge:** run `npm run test:e2e` once (the D12 invocation) on the branch and put its p95 and `pipelineTrialsMs` in the PR description. If it passes, merge. If it fails, report the failure as it is, without re-running it to green. Then repeat the interleaved A/B against main. At parity, the owner decides whether to merge with a gate that also fails on main; the architect does not decide that.
+
+**Protocol changes (from now on).**
+
+- Any claim that a branch caused a latency change needs an interleaved A/B against main on the same machine (at least 5 pairs, with per-trial timings). Sequential blocks may show a trend but cannot attribute it.
+- Record `pipelineTrialsMs` with every latency result quoted in a PR or ADR.
+- Container results are evidence about attribution, not about margin on the target machine. The margin stays unproven until a run on the owner's machine or on CI.
+
+**Follow-up (does not block this PR; must land before Week 3 closes).** A `developer` spike, with `qa` measuring, to find which part of the DB path costs the time. Use interleaved A/B with per-trial logs and one change per condition:
+
+- (a) the worker is started but the repo UI does not render;
+- (b) the repo UI renders from an in-memory `Repo`, with no worker;
+- (c) `getAppDb()` is deferred until after first paint or idle, with the rest unchanged.
+
+If the worker's start-up (wasm, OPFS, migrations) or steady chatter is the cause, the likely fix is to defer or stagger DB start so it does not overlap engine start, and to make sure no repo query or re-render runs at audio-frame rate. If it is UI rendering, fix the renders. Any fix that changes a decision gets its own amendment here. The gate does not move.

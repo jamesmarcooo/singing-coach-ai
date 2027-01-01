@@ -110,7 +110,7 @@ describe("measurePipelineLatency", () => {
       onsets.push(t0);
       emit(t0, 5, true, -10); // voiced, but from before the onset
       emit(t0, 10, false, 5); // after the onset, but unvoiced
-      emit(t0, 25, true, 20); // the one to time
+      emit(t0, trial === 0 ? 30 : 25, true, 20); // the one to time
       emit(t0, 40, true, 35); // later frames are ignored
     }
     await vi.advanceTimersByTimeAsync(300);
@@ -118,7 +118,11 @@ describe("measurePipelineLatency", () => {
     const r = await report;
     expect(r.trials).toBe(2);
     expect(r.pipelineMs.p50).toBeCloseTo(25, 6);
-    expect(r.pipelineMs.max).toBeCloseTo(25, 6);
+    expect(r.pipelineMs.max).toBeCloseTo(30, 6);
+    // In trial order, not sorted.
+    expect(r.pipelineTrialsMs).toHaveLength(2);
+    expect(r.pipelineTrialsMs[0]).toBeCloseTo(30, 6);
+    expect(r.pipelineTrialsMs[1]).toBeCloseTo(25, 6);
     // Per trial: open at the onset, then back to 0 once the frame has arrived.
     expect(param.setValueAtTime.mock.calls.map(([value]) => value)).toEqual([0.3, 0, 0.3, 0]);
     expect(onsets[1]).toBeGreaterThan(onsets[0]!);

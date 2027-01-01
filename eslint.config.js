@@ -20,4 +20,21 @@ export default defineConfig(
     files: ["**/*.{js,mjs}"],
     languageOptions: { globals: globals.node },
   },
+  {
+    // Domain code is pure and UI-free: copy comes from src/i18n, never from src/ui.
+    files: ["src/domain/**"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          patterns: [
+            {
+              group: ["**/ui", "**/ui/**"],
+              message: "src/domain must not import src/ui (use src/i18n for copy).",
+            },
+          ],
+        },
+      ],
+    },
+  },
 );

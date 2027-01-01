@@ -4,7 +4,7 @@ import { MATCH_OFFSETS } from "../../domain/exercises/baseline";
 import { discriminationWords, matchSummary } from "../../domain/exercises/baseline-copy";
 import { WARMUPS } from "../../domain/exercises/warmups";
 import type { Baseline } from "../../db/repo";
-import { en } from "../i18n/en";
+import { en } from "../../i18n/en";
 import { navigate } from "../navigate";
 import { useRepo } from "../RepoProvider";
 

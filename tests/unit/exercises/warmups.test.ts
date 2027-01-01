@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import raw from "../../../src/domain/exercises/warmups.json";
 import { parseWarmups, WARMUPS, warmupComplete } from "../../../src/domain/exercises/warmups";
-import { en } from "../../../src/ui/i18n/en";
+import { en } from "../../../src/i18n/en";
 
 describe("warmups.json", () => {
   it("validates against WarmupDef", () => {

@@ -98,25 +98,52 @@ describe("sessions", () => {
     });
   });
 
-  it("lastWarmupDoneAt returns the started_at of the latest warmed-up session", async () => {
+  it("lastWarmupDoneAt is the warm-up's end", async () => {
     expect(await repo.sessions.lastWarmupDoneAt()).toBeNull();
+    const at = (hhmmss: string) => `2026-12-31T${hhmmss}.000Z`;
+    const card = (sessionId: number, exerciseId: string, startedAt: string, durationMs: number) =>
+      repo.attempts.add({ sessionId, kind: "exercise", exerciseId, startedAt, durationMs });
+
+    const warmedUp = await repo.sessions.start("L0");
+    await client.query("UPDATE session SET started_at = ? WHERE id = ?", [
+      at("10:00:00"),
+      warmedUp,
+    ]);
+    await card(warmedUp, "W1", at("10:01:00"), 45_000);
+    await card(warmedUp, "W2", at("10:02:00"), 45_000);
+    await card(warmedUp, "W4", at("10:03:00"), 30_000);
+    // Not a warm-up card: doesn't move the end.
+    await repo.attempts.add({ ...attempt(warmedUp), startedAt: at("10:10:00") });
+
+    // A later session whose warm-up wasn't done is ignored, even with W-card attempts.
+    const notDone = await repo.sessions.start("L0");
+    await card(notDone, "W1", at("11:00:00"), 45_000);
+    expect(await repo.sessions.lastWarmupDoneAt()).toBeNull();
+
+    await repo.sessions.markWarmupDone(warmedUp);
+    expect(await repo.sessions.lastWarmupDoneAt()).toBe(at("10:03:30"));
+  });
+
+  it("lastWarmupDoneAt takes the latest end across warmed-up sessions", async () => {
     const first = await repo.sessions.start("L0");
     const second = await repo.sessions.start("L0");
-    await repo.sessions.start("L0"); // latest, but no warm-up
-    expect(await repo.sessions.lastWarmupDoneAt()).toBeNull();
-
-    await client.query("UPDATE session SET started_at = ? WHERE id = ?", [
-      "2026-12-31T09:00:00.000Z",
-      first,
-    ]);
-    await client.query("UPDATE session SET started_at = ? WHERE id = ?", [
-      "2026-12-31T10:00:00.000Z",
-      second,
-    ]);
-    await repo.sessions.markWarmupDone(second);
+    await repo.attempts.add({
+      sessionId: first,
+      kind: "exercise",
+      exerciseId: "W4",
+      startedAt: "2026-12-31T09:00:00.000Z",
+      durationMs: 30_000,
+    });
+    await repo.attempts.add({
+      sessionId: second,
+      kind: "exercise",
+      exerciseId: "W2",
+      startedAt: "2026-12-31T08:00:00.000Z",
+      durationMs: 999,
+    });
     await repo.sessions.markWarmupDone(first);
-
-    expect(await repo.sessions.lastWarmupDoneAt()).toBe("2026-12-31T10:00:00.000Z");
+    await repo.sessions.markWarmupDone(second);
+    expect(await repo.sessions.lastWarmupDoneAt()).toBe("2026-12-31T09:00:30.000Z");
   });
 });
 

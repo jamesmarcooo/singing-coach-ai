@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { AudioEngine } from "../../audio/engine";
 import { audioEngine } from "../../audio/engine-instance";
 import { MicError, StartCancelledError, type MicErrorKind } from "../../audio/types";
-import { en } from "../i18n/en";
+import { en } from "../../i18n/en";
 import { levelPercent } from "../level-meter";
 import type { Repo } from "../../db/repo";
 
@@ -303,7 +303,11 @@ export function MicCheck({
 
       {phase === "level" && (
         <>
-          {fellBack && <p>{en.micFallbackNotice}</p>}
+          {fellBack && (
+            <p>
+              {en.micFallbackNotice} {en.micFallbackPickAbove}
+            </p>
+          )}
           <p>{en.micCheckLevel}</p>
           <button type="button" onClick={() => void measureQuiet()}>
             {en.micCheckReady}

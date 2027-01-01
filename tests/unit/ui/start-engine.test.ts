@@ -1,7 +1,12 @@
 import { describe, expect, it, vi } from "vitest";
 import { MicError } from "../../../src/audio/types";
 import type { Settings } from "../../../src/db/repo";
-import { readSavedMic, startEngineWithSavedMic } from "../../../src/ui/start-engine";
+import {
+  isOnFallbackMic,
+  onFallbackChange,
+  readSavedMic,
+  startEngineWithSavedMic,
+} from "../../../src/ui/start-engine";
 
 function fakeEngine(fail: (deviceId: string | undefined) => Error | null = () => null) {
   const calls: (string | undefined)[] = [];
@@ -104,5 +109,47 @@ describe("readSavedMic", () => {
     await expect(
       readSavedMic(store({ micDeviceId: "usb-mic", noiseFloorDb: -58 }, ["micDeviceId"])),
     ).resolves.toEqual({ noiseFloorDb: -58 });
+  });
+});
+
+describe("isOnFallbackMic", () => {
+  const stream = (label: string) => ({ label }) as unknown as MediaStream;
+
+  function engineWithStreams(failSaved: boolean) {
+    const engine = {
+      stream: null as MediaStream | null,
+      start: vi.fn((opts?: { deviceId?: string }) => {
+        if (opts?.deviceId && failSaved) return Promise.reject(new MicError("no-device"));
+        engine.stream = stream(opts?.deviceId ?? "default");
+        return Promise.resolve();
+      }),
+      setNoiseFloor: vi.fn(),
+    };
+    return engine;
+  }
+
+  it("is true while the engine runs on the fallback mic, and tells listeners", async () => {
+    const engine = engineWithStreams(true);
+    const changed = vi.fn();
+    const off = onFallbackChange(changed);
+    await startEngineWithSavedMic(engine, { micDeviceId: "gone" });
+    expect(isOnFallbackMic(engine)).toBe(true);
+    expect(changed).toHaveBeenCalledTimes(1);
+    off();
+    // Stopped: no stream.
+    engine.stream = null;
+    expect(isOnFallbackMic(engine)).toBe(false);
+  });
+
+  it("is false after a start on the saved mic, or a start made another way", async () => {
+    const engine = engineWithStreams(true);
+    await startEngineWithSavedMic(engine, { micDeviceId: "gone" });
+    // Started again directly (e.g. the mic check): a different stream.
+    engine.stream = stream("picked");
+    expect(isOnFallbackMic(engine)).toBe(false);
+
+    const ok = engineWithStreams(false);
+    await startEngineWithSavedMic(ok, { micDeviceId: "usb-mic" });
+    expect(isOnFallbackMic(ok)).toBe(false);
   });
 });

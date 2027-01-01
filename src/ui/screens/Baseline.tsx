@@ -16,7 +16,8 @@ import { scoreMatch, type MatchResult } from "../../domain/exercises/match";
 import { createStaircase } from "../../domain/exercises/staircase";
 import type { EngineFrame } from "../../domain/pitch/engine";
 import { mulberry32 } from "../../domain/random";
-import { en } from "../i18n/en";
+import { en } from "../../i18n/en";
+import { MicFallbackNotice, useMicFellBack } from "../mic-fallback";
 import { navigate } from "../navigate";
 import { FrameRing, frameRingCapacity } from "../pitch-line/frame-ring";
 import { HISTORY_SEC, PitchLine } from "../pitch-line/PitchLine";
@@ -157,7 +158,7 @@ export function Baseline({
   tone?: ToneGenerator;
 }) {
   const repo = useRepo();
-  const { sessionId, begin, finish } = useSession();
+  const { sessionId, begin, finish, flush } = useSession();
   const [fast] = useState(() => isFastMode());
   const [ring] = useState(() => new FrameRing(frameRingCapacity(ASSUMED_SAMPLE_RATE, HISTORY_SEC)));
   const engineRunning = useEngineRunning(engine);
@@ -168,6 +169,12 @@ export function Baseline({
   const [step, setStep] = useState<Step>({ kind: "ready" });
   const [reading, setReading] = useState<Reading>(null);
   const [prefs, setPrefs] = useState<{ mic: SavedMic; timbre: Timbre } | null>(null);
+  const fellBack = useMicFellBack(engine);
+  /**
+   * The singing part's results, once it is over. The listening game then runs with the mic off,
+   * so talking over it isn't counted as voiced time (Week 2 follow-up).
+   */
+  const [sung, setSung] = useState<{ root: number; results: readonly MatchResult[] } | null>(null);
   /** Set once the save has begun: from then on the save, not the leave cleanup, ends things. */
   const savingRef = useRef(false);
   const answer = useRef<((saidFirstHigher: boolean) => void) | null>(null);
@@ -322,11 +329,11 @@ export function Baseline({
     [repo, finish, engine, halt],
   );
 
-  // The flow: runs while the mic is live and the session is open; a mic loss or leaving aborts it,
-  // and "Try again" starts it over from the hum.
+  // The singing part: runs while the mic is live and the session is open; a mic loss or leaving
+  // aborts it, and "Try again" starts it over from the hum.
   useEffect(() => {
     if (!engineRunning || !introDone || sessionId === null || prefs === null) return;
-    if (saving || saveFailed) return;
+    if (saving || saveFailed || sung !== null) return;
     const run = createRun();
     const sid = sessionId;
     const { timbre } = prefs;
@@ -398,7 +405,59 @@ export function Baseline({
       return result;
     }
 
-    async function listeningCheck(root: number): Promise<number> {
+    void (async () => {
+      try {
+        const root = await captureRoot();
+        await run.guard(repo.profile.upsert({ speakingMidi: root }));
+        const results: MatchResult[] = [];
+        for (const [i, offset] of MATCH_OFFSETS.entries()) {
+          results.push(await matchTone(i, root + offset));
+        }
+        if (run.cancelled) return;
+        setSung({ root, results });
+      } catch (err) {
+        if (err instanceof Cancelled || run.cancelled) return;
+        setStep({ kind: "ready" });
+        if (err instanceof MicLost) {
+          setError("unknown");
+          engine.stop().catch(() => {});
+        } else {
+          await halt(sid);
+        }
+      }
+    })();
+
+    return () => {
+      run.abort();
+      setStep({ kind: "ready" });
+    };
+  }, [
+    engineRunning,
+    introDone,
+    sessionId,
+    prefs,
+    saving,
+    saveFailed,
+    engine,
+    tone,
+    repo,
+    humSec,
+    windowSec,
+    sung,
+    halt,
+  ]);
+
+  // The listening game (E1), after the singing: the mic is turned off first and the voiced time
+  // so far written, then the game runs on tones alone. Nothing after it needs the mic. A leave
+  // aborts it (the leave cleanup ends the session); a failed write halts.
+  useEffect(() => {
+    if (sung === null || sessionId === null || prefs === null || saving || saveFailed) return;
+    const run = createRun();
+    const sid = sessionId;
+    const { timbre } = prefs;
+    const { root, results } = sung;
+
+    async function listeningCheck(): Promise<number> {
       const staircase = createStaircase({
         rootMidi: root,
         rng: mulberry32(debugSeed() ?? Date.now()),
@@ -432,24 +491,14 @@ export function Baseline({
 
     void (async () => {
       try {
-        const root = await captureRoot();
-        await run.guard(repo.profile.upsert({ speakingMidi: root }));
-        const results: MatchResult[] = [];
-        for (const [i, offset] of MATCH_OFFSETS.entries()) {
-          results.push(await matchTone(i, root + offset));
-        }
-        const threshold = await listeningCheck(root);
+        await run.guard(engine.stop().catch(() => {}));
+        await run.guard(flush());
+        const threshold = await listeningCheck();
         if (run.cancelled) return;
         await save(sid, results, threshold);
       } catch (err) {
         if (err instanceof Cancelled || run.cancelled) return;
-        setStep({ kind: "ready" });
-        if (err instanceof MicLost) {
-          setError("unknown");
-          engine.stop().catch(() => {});
-        } else {
-          await halt(sid);
-        }
+        await halt(sid);
       }
     })();
 
@@ -459,21 +508,7 @@ export function Baseline({
       proceed.current = null;
       setStep({ kind: "ready" });
     };
-  }, [
-    engineRunning,
-    introDone,
-    sessionId,
-    prefs,
-    saving,
-    saveFailed,
-    engine,
-    tone,
-    repo,
-    humSec,
-    windowSec,
-    save,
-    halt,
-  ]);
+  }, [sung, sessionId, prefs, saving, saveFailed, engine, tone, flush, save, halt]);
 
   async function start() {
     setIntroDone(true);
@@ -504,14 +539,16 @@ export function Baseline({
     resolve();
   }
 
+  /** Not saving, not halted, and the singing part not over (the mic is off for the game). */
+  const idle = !saving && !saveFailed && sung === null;
   const showLine = step.kind === "hum" || step.kind === "listen" || step.kind === "turn";
 
   return (
     <section>
       <h2>{en.baselineTitle}</h2>
       <div className="card">
-        {step.kind === "ready" && !saving && !saveFailed && <p>{en.baselineIntro}</p>}
-        {((step.kind === "ready" && !saving && !saveFailed) || step.kind === "hum") && (
+        {step.kind === "ready" && idle && <p>{en.baselineIntro}</p>}
+        {((step.kind === "ready" && idle) || step.kind === "hum") && (
           <p>{step.kind === "hum" && step.again ? en.baselineHumAgain : en.baselineHum}</p>
         )}
         {(step.kind === "listen" || step.kind === "turn") && (
@@ -552,18 +589,20 @@ export function Baseline({
             </div>
           </>
         )}
-        {engineRunning && !introDone && step.kind === "ready" && !saving && !saveFailed && (
+        {engineRunning && !introDone && step.kind === "ready" && idle && (
           <button type="button" onClick={() => setIntroDone(true)}>
             {en.start}
           </button>
         )}
-        {!engineRunning && !saving && !saveFailed && (
+        {!engineRunning && idle && (
           <button type="button" disabled={starting || prefs === null} onClick={() => void start()}>
             {error ? en.tryAgain : en.start}
           </button>
         )}
       </div>
 
+      {/* The link only before the singing starts: leaving later means redoing the stretch. */}
+      {engineRunning && <MicFallbackNotice fellBack={fellBack} showLink={!introDone} />}
       {error && <p role="alert">{MIC_MESSAGE[error]}</p>}
       {saveFailed && <p role="alert">{en.settingsFailed}</p>}
     </section>

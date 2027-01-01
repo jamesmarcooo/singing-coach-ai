@@ -1,6 +1,6 @@
 import { fileURLToPath } from "node:url";
 import { chromium, expect, test, type Page } from "@playwright/test";
-import { en } from "../../src/ui/i18n/en";
+import { en } from "../../src/i18n/en";
 import { chromiumLaunchOptions } from "./support/launch";
 // Brings the typed `window.__scai` global into scope.
 import type {} from "../../src/debug";

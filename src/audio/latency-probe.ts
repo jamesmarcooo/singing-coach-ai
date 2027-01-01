@@ -8,6 +8,8 @@ import type { AudioEngine } from "./engine";
 export type LatencyReport = {
   trials: number;
   pipelineMs: { p50: number; p95: number; max: number };
+  /** Each trial's pipeline time, in trial order (evidence for ADR-0002). */
+  pipelineTrialsMs: number[];
   /** Frame receipt → next animation frame. */
   renderMs: { p50: number; p95: number };
   /** Context for reading the numbers. */
@@ -109,6 +111,7 @@ export async function measurePipelineLatency(
         p95: nearestRank(pipeline, 0.95),
         max: pipeline[pipeline.length - 1]!,
       },
+      pipelineTrialsMs: results.map((r) => r.pipelineMs),
       renderMs: { p50: nearestRank(render, 0.5), p95: nearestRank(render, 0.95) },
       sampleRate: ctx.sampleRate,
       baseLatencyMs: ctx.baseLatency * 1000,

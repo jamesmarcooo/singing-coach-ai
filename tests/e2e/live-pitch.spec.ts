@@ -1,6 +1,6 @@
 import { fileURLToPath } from "node:url";
 import { expect, test, type Page } from "@playwright/test";
-import { en } from "../../src/ui/i18n/en";
+import { en } from "../../src/i18n/en";
 import { skipFirstRun } from "./support/first-run";
 import { chromiumLaunchOptions } from "./support/launch";
 // Brings the typed `window.__scai` global into scope.
@@ -78,6 +78,71 @@ test("live line follows the voice", async ({ page }) => {
 
   await page.getByRole("button", { name: en.stop }).click();
   await expect(startButton(page)).toBeEnabled();
+});
+
+test("the target lane is drawn in the singer's octave", async ({ page }) => {
+  await skipFirstRun(page);
+  const lower = page.getByRole("button", { name: en.lowerTarget });
+  for (let i = 0; i < 12; i++) await lower.click(); // 57 → 45 (A2)
+  await expect(page.getByTestId("target")).toContainText("A2");
+  await startButton(page).click();
+  await expect(page.getByTestId("readout")).toContainText("A3", { timeout: 3000 });
+  await page.waitForTimeout(1200); // A full second of voice for the lane's median.
+
+  /** Rows (canvas px) of the lane, found by its fill colour, and the voice line's mean y. */
+  const readCanvas = () =>
+    page.locator("canvas").evaluate((el) => {
+      const canvas = el as HTMLCanvasElement;
+      const { width, height } = canvas;
+      const data = canvas.getContext("2d")!.getImageData(0, 0, width, height).data;
+      const near = (i: number, r: number, g: number, b: number) =>
+        Math.abs(data[i]! - r) <= 12 &&
+        Math.abs(data[i + 1]! - g) <= 12 &&
+        Math.abs(data[i + 2]! - b) <= 12;
+      let top = height;
+      let bottom = 0;
+      let count = 0;
+      let ySum = 0;
+      for (let i = 0; i < data.length; i += 4) {
+        const row = Math.floor(i / 4 / width);
+        const alpha = data[i + 3]!;
+        // The lane fill is rgba(100, 116, 139, 0.18): alpha 46 of 255.
+        if (alpha >= 40 && alpha <= 52 && near(i, 100, 116, 139)) {
+          top = Math.min(top, row);
+          bottom = Math.max(bottom, row + 1);
+        }
+        // The voice line is opaque #334155.
+        if (alpha >= 220 && near(i, 51, 65, 85)) {
+          count++;
+          ySum += row + 0.5;
+        }
+      }
+      return {
+        height,
+        band: bottom > top ? { top, bottom } : null,
+        line: count ? ySum / count : null,
+      };
+    });
+
+  const y = await readCanvas();
+  test.info().annotations.push({ type: "lane", description: JSON.stringify(y) });
+  expect(y.band).not.toBeNull();
+  expect(y.line).not.toBeNull();
+  // The tone is MIDI 57.31, not 57, so the band is checked against A3's y and the line need only
+  // lie inside it. The view is 50–64 (the lane ±7), which puts MIDI 57 at half height.
+  expect(Math.abs((y.band!.top + y.band!.bottom) / 2 - y.height / 2)).toBeLessThanOrEqual(2);
+  expect(y.line!).toBeGreaterThanOrEqual(y.band!.top);
+  expect(y.line!).toBeLessThanOrEqual(y.band!.bottom);
+  // ±50 cents is one semitone of the view's 14.
+  expect(Math.abs(y.band!.bottom - y.band!.top - y.height / 14)).toBeLessThanOrEqual(2);
+
+  // A silent mic (the engine keeps running), as at a breath: the band stays where it was.
+  await page.evaluate(() => {
+    window.__scai!.engine.stream!.getAudioTracks()[0]!.enabled = false;
+  });
+  await expect(page.getByText(en.noReading)).toBeVisible({ timeout: 3000 });
+  await page.waitForTimeout(1500); // Longer than the lane's 1 s window.
+  expect((await readCanvas()).band).toEqual(y.band);
 });
 
 test("target note is clamped to MIDI 40–76", async ({ page }) => {
@@ -249,5 +314,18 @@ test.describe("saved mic settings (I3)", () => {
     await startButton(page).click();
     await expect(page.getByTestId("readout")).toContainText("A3", { timeout: 3000 });
     await expect(page.getByRole("alert")).toHaveCount(0);
+    // The learner is told, with a way to the mic check.
+    await expect(page.getByText(en.micFallbackNotice)).toBeVisible();
+    await expect(page.getByRole("link", { name: en.micFallbackLink })).toHaveAttribute(
+      "href",
+      "#/mic-check",
+    );
+  });
+
+  test("the saved mic shows no fallback notice", async ({ page }) => {
+    await skipFirstRun(page);
+    await startButton(page).click();
+    await expect(page.getByTestId("readout")).toContainText("A3", { timeout: 3000 });
+    await expect(page.getByText(en.micFallbackNotice)).toHaveCount(0);
   });
 });

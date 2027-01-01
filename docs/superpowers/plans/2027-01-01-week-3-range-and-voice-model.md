@@ -138,15 +138,15 @@ Also read:
 - **Baseline:** stop the engine before `pairIntro`, so talking during the listening game doesn't count as voiced time. Restart it with saved settings if the flow needs the mic again.
 - **Fallback notice:** show `MicFallbackNotice` in Warmup, Baseline and LivePitch whenever the engine started on the default mic instead of the saved one.
 
-- [ ] **Step 1: Write the failing tests.**
+- [x] **Step 1: Write the failing tests.**
   - Unit: `lastWarmupDoneAt is the warm-up's end`. Session started at 10:00; W1, W2, W4 attempts at 10:01 (45 s), 10:02 (45 s), 10:03 (30 s); `warmup_done = 1` → 10:03:30. A session without `warmup_done` is ignored.
   - E2E (`?debug=1&fast=1`):
     - `warm-up then range route`: finishing `#/warmup/range` lands on `#/range`;
     - `voiced time has an upper bound`: after one fast card with `tone-224hz.wav`, `voiced_seconds` ≤ the wall-clock card time + 0.5 s;
     - `no voiced time during the listening game`: `voiced_seconds` doesn't increase between `pairIntro` and the result;
     - `fallback notice`: with a saved `micDeviceId` that doesn't exist, the Warmup screen shows `micFallbackNotice`.
-- [ ] **Step 2: Run the tests.** Expected: FAIL. **Step 3: Implement.** **Step 4: Run the full suite.** Expected: PASS, with no import of `src/ui/` left under `src/domain/` (add an ESLint `no-restricted-imports` rule for `src/domain/**`).
-- [ ] **Step 5: Commit.** `git commit -m "Fix H2 warm-up timestamp and tidy Week 2 follow-ups before the range test"`
+- [x] **Step 2: Run the tests.** Expected: FAIL. **Step 3: Implement.** **Step 4: Run the full suite.** Expected: PASS, with no import of `src/ui/` left under `src/domain/` (add an ESLint `no-restricted-imports` rule for `src/domain/**`).
+- [x] **Step 5: Commit.** `git commit -m "Fix H2 warm-up timestamp and tidy Week 2 follow-ups before the range test"`
 
 ---
 
@@ -168,15 +168,15 @@ Also read:
 
 - LivePitch passes `octaveFold: true` (its zones are octave-folded), which fixes Week 2 Ruling 12: no more "Right on!" while the line sits off the band. The range test (Task 7) will pass `octaveFold: false` and `tolCents: 100`.
 
-- [ ] **Step 1: Write the failing tests.**
+- [x] **Step 1: Write the failing tests.**
   - `laneCentre(57, voice at 45.2 for 1 s, …, true) → 45`;
   - the same with `false` → 57;
   - no voiced frames → 57;
   - a voice at 63.4 with target 57 → 69 (round(0.533) = 1);
   - a voice at exactly 63 → 69 (pins JS `Math.round`: 0.5 rounds up);
   - E2E: with `tone-224hz.wav` and target A2 (45) in LivePitch, the band's y-centre is within 2 px of the voice line's y.
-- [ ] **Step 2: Run the tests.** Expected: FAIL. **Step 3: Implement.** The lane height = `tolCents` / 100 semitones on each side. **Step 4: Run the tests.** Expected: PASS.
-- [ ] **Step 5: Commit.** `git commit -m "Draw the target lane in the singer's octave with a configurable tolerance"`
+- [x] **Step 2: Run the tests.** Expected: FAIL. **Step 3: Implement.** The lane height = `tolCents` / 100 semitones on each side. **Step 4: Run the tests.** Expected: PASS.
+- [x] **Step 5: Commit.** `git commit -m "Draw the target lane in the singer's octave with a configurable tolerance"`
 
 ---
 
@@ -527,3 +527,31 @@ Also read:
 - [x] The voice model is seeded by the range test and decays lazily (Task 5).
 - [ ] The Week 1 and Week 2 gates still pass (accuracy, latency, J1).
 - [ ] **Owner check:** do a real range test on your laptop after a warm-up, and tell us whether the comfortable range and voice type feel right.
+
+## Execution notes, track A (Tasks 1–2)
+
+Where these notes and the task text above disagree, the notes record what was decided during execution.
+
+### Rulings
+
+1. **`#/warmup/range` before Task 7.** It navigates to `#/range` and hands over the running engine and the open session, as warm-up → baseline does. No placeholder screen was added, so until Task 7 the unknown hash renders Home with the mic still on. **Task 7 must adopt or end them.** Nothing in the UI links to `#/warmup/range` yet.
+2. **A failed warm-up card save counts as a storage failure.** It shows `en.dbError`, not `warmupDone`, and `markWarmupDone` isn't called. Why: `lastWarmupDoneAt()` ignores sessions without W-card rows, so saying "done" would contradict the H2 gate.
+3. **Fallback-mic copy** (approved by `voice-coach`):
+   - `micFallbackNotice` no longer says "pick another one above";
+   - `micFallbackPickAbove` (Mic check only) and `micFallbackLink` (Warm-up, Baseline, Free practice) are new.
+   - On Baseline the link shows only before the singing starts, so leaving doesn't lose a test in progress.
+4. **Task 2 e2e, a plan fix.** `tone-224hz.wav` is MIDI 57.31, so "band centre within 2 px of the voice line" can't hold (4.99 px). The test asserts that the band centre is within 2 px of MIDI 57's y, that the voice line is inside the band, and the band height (±`tolCents`).
+5. **The lane holds its octave through pauses** (`voice-coach`, spec §3.5). This differs from "targetMidi if there are none": a band that jumps back an octave at every breath reads as "go up there".
+   - The lane folds against the last voiced median held since Start.
+   - The held value updates only when the 1 s window has ≥ 0.3 s of voice (§6.2 stable-note minimum), so a stray tail can't set it.
+   - The written octave is used only before any voice.
+   - `laneCentre` keeps its five cases, with an optional `heldMidi`.
+6. **Latency.** The margin rule was triggered (27.98, 30.88, 27.98, 27.98, 30.88 in one batch). Per-trial timings are now in the probe report (`pipelineTrialsMs`). The `architect` ruled that track A is not a regression (interleaved A/B against main), and that the gate margin issue is on main since the Week 2 DB worker. See ADR-0002 Evidence, "Latency margin ruling, Week 3 track A". The limit is unchanged.
+
+### Follow-ups
+
+- **Latency spike (before Week 3 closes, per the ADR-0002 ruling):** A/B with the DB worker on but the waiting screens not drawn; the screens from an in-memory `Repo`; and DB start deferred past first paint.
+- **Lane:** octave hysteresis near ±6 semitones (the lane and the per-frame readout can disagree there); a plain note beside the Target label that any octave counts (copy for `voice-coach`).
+- `.claude/agents/voice-coach.md` still lists `src/ui/i18n/**`; it should be `src/i18n/**` (owner: agent config).
+- Warm-up `dbFailed` after joining a session leaves the mic on; no automated banned-word test over `en`.
+- `tests/accuracy/synthetic.test.ts`: its 120 s `beforeAll` times out in slow containers (the matrix takes about 200 s here, 66 s on the owner's machine).

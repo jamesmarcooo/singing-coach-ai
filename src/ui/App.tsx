@@ -7,7 +7,7 @@ import {
   type ComponentType,
   type ReactNode,
 } from "react";
-import { en } from "./i18n/en";
+import { en } from "../i18n/en";
 import { redirect } from "./navigate";
 import { RepoProvider, useRepo } from "./RepoProvider";
 import { Baseline } from "./screens/Baseline";
@@ -26,6 +26,11 @@ function MicCheckRoute() {
   return <MicCheck settings={useRepo().settings} />;
 }
 
+/** The range test's warm-up: done or skipped, it goes on to the range test. */
+function RangeWarmupRoute() {
+  return <Warmup next="#/range" />;
+}
+
 const routes: Record<string, ComponentType> = {
   "#/": Home,
   "#/welcome": Welcome,
@@ -33,6 +38,7 @@ const routes: Record<string, ComponentType> = {
   "#/settings": Settings,
   "#/mic-check": MicCheckRoute,
   "#/warmup": Warmup,
+  "#/warmup/range": RangeWarmupRoute,
   "#/baseline": Baseline,
   "#/baseline/result": BaselineResult,
   "#/spike/db": DbSpike,
