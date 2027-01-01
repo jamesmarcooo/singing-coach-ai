@@ -15,6 +15,7 @@ import { BaselineResult } from "./screens/BaselineResult";
 import { Home } from "./screens/Home";
 import { LivePitch } from "./screens/LivePitch";
 import { MicCheck } from "./screens/MicCheck";
+import { RangeTest } from "./screens/RangeTest";
 import { Settings } from "./screens/Settings";
 import { Warmup } from "./screens/Warmup";
 import { Welcome } from "./screens/Welcome";
@@ -39,6 +40,7 @@ const routes: Record<string, ComponentType> = {
   "#/mic-check": MicCheckRoute,
   "#/warmup": Warmup,
   "#/warmup/range": RangeWarmupRoute,
+  "#/range": RangeTest,
   "#/baseline": Baseline,
   "#/baseline/result": BaselineResult,
   "#/spike/db": DbSpike,

@@ -162,6 +162,31 @@ export const en = {
   goToPractice: "Go to practice",
   /** The result screen opened before any baseline was saved. */
   resultNone: "Your starting point shows up here once you've done the listening and singing games.",
+  /** Range test (journey J2, Week 3 plan Task 7). */
+  rangeTitle: "Find your range",
+  /** H2: shown instead of the test when no warm-up ended in the last 30 minutes. */
+  rangeLocked: "Voices like a warm-up before a range check. It takes about 3 minutes.",
+  rangeWarmUpFirst: "Warm up first",
+  rangeIntro:
+    "We'll find the notes that feel easy for you today: first a little speaking, then some sirens, then a few held notes. About 5 minutes.",
+  /** H3: on the intro and next to "That's enough" during sirens and held notes. */
+  rangeEffort: "Stop when it starts to feel like effort.",
+  rangeSpeak: "Count from 1 to 5 out loud in your normal voice.",
+  rangeSirenUp: "Slide on 'oo' from low to as high as feels easy, like a siren.",
+  rangeSirenDown: "Now slide from high down to as low as feels easy.",
+  rangeSustainListen: "Listen…",
+  rangeSustainHold: "Hold that note gently.",
+  /** H3: always visible during sirens and held notes. */
+  rangeEnough: "That's enough",
+  /** H5: the upward (or downward) held notes ended because the strain proxy fired. */
+  rangeEaseOff: "Let's ease off the high notes for today.",
+  rangeEaseOffLow: "Let's leave the low notes there for today.",
+  /** H6: after the held notes, before the result. */
+  rangeCooldown: "Nice work. A 30-second cool-down helps your voice recover.",
+  rangeSkipCooldown: "Skip the cool-down",
+  /** Shown with the cool-down: goes on to the result whenever the learner likes. */
+  rangeSeeRange: "See your range",
+  rangeSaving: "Working out your range…",
   dbSpike: {
     title: "Storage spike",
     crossOriginIsolated: (value: boolean) => `crossOriginIsolated: ${String(value)}`,
