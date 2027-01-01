@@ -554,6 +554,41 @@
 
 ---
 
+## Execution notes (Tasks 8–10)
+
+Where these notes and the task text above disagree, the notes record what was decided during execution.
+
+### Rulings
+
+1. **Card completion.** A warm-up card counts as completed when its countdown runs out (which enables Next). "Skip this one" advances without completing. `markWarmupDone` requires W1, W2 and W4 completed. Why: makes H2 meaningful. Cost if wrong: small UX change.
+2. **Session store.** `useSession` state (session id, voiced-time counter) is a module-level store in `src/ui/session.ts`, so Warmup and Baseline share one session. Why: two routes need one session. Week 3 practice sessions should reuse it. Cost if wrong: low.
+3. **Engine hand-over.** The engine stays running from warm-up into baseline. A screen that finds it stopped shows a Start button that starts it with the saved settings (I3). Why: mic and autoplay need a user gesture. Cost if wrong: low.
+4. **Result-screen cool-down (H6).** A W4 card with no recording and no attempt row; the session has already ended. Why: the plan records nothing for it. Cost if wrong: low.
+5. **`latency.spec.ts` is exempt from the `skipFirstRun` rule.** Why: keeps the gate conditions unchanged. Cost if wrong: trivial. `smoke.spec.ts` also opens `/` without `skipFirstRun`; it checks only the app header, so it is exempt too.
+6. **Baseline save order.** `baselines.save`, then `appSession.finish()` (`sessions.end` and flush), then `firstRunDoneAt`, then the result. Why: keeps the plan's order. Cost if wrong: low.
+7. **Baseline is the terminal owner.** Leaving mid-flow stops the engine and finishes the session (no baseline row, so it never counts). The engine is also stopped after the save. Why: no mic left on. Cost if wrong: low.
+8. **A tone returning `muted: false` is treated as mic loss.** Why: never score on a foreign clock. Cost if wrong: low.
+9. **No E1 attempt row.** The staircase result is stored only in the baseline row. Why: the plan lists no row. Cost if wrong: Week 3 may want one.
+10. **Fast mode shortens only the listening window and hum capture (to 1.5 s).** Tones are unchanged. Why: plan text. Cost if wrong: slower e2e.
+11. **Baseline readout shows neutral "Hearing you…" text, with no zone words or colour.** This deliberately departs from Task 9 Flow 2 ("zone colours as in LivePitch"), on the authority of `voice-coach`, which owns spec §3. Why: a screening must not coach or inflate the week-0 baseline. Cost if wrong: small UI change back.
+12. **`voice-coach` journey asks.** Done now: `pairIntro`, listening progress, "N of 4" on warm-up cards, "Go to practice" above the cool-down. Deferred: the target lane in the singer's octave (it changes the Week 1 PitchLine/LivePitch layout, so it needs its own task) and a link to the result from Home (`voice-coach` said later). Cost if wrong: until the lane is fixed, an octave-off hum can read "Right on!" in practice while its line sits off the band.
+
+### Parked for the owner
+
+- `README.md` line 3 says "tone deaf" in the project description. Left as is: it is developer-facing text quoting the learner's belief (as `CLAUDE.md` does), not learner UI copy.
+
+### Follow-ups for Week 3
+
+- **Practice sessions (H4).** Free practice (LivePitch) opens no session, so H4 misses its voiced time. The mic is also on during the listening game, so talking there counts as voiced time (preferred fix: stop the engine before `pairIntro`).
+- **Open sessions.** State which stats count sessions with no `ended_at`. Suggested: only ended sessions count for progress; all voiced seconds count for H4.
+- **H2 timestamp.** `lastWarmupDoneAt()` returns the session's start, not the end of the warm-up. Use the latest W-card `started_at + duration_ms` from a session with `warmup_done = 1`.
+- **Lane tolerance and octave.** `PitchLine` draws ±50 cents in one octave; the baseline scores ±100 cents in any octave. Add a `tolCents` prop and handle octave folding with Ruling 12's deferred lane ask.
+- **Baseline data.** "Try again" after a mic loss can leave more than 5 P1 attempts in one session, so don't assume exactly 5. Define which baseline is "week 0": "Redo the welcome steps" adds rows, and if `settings.set` fails after `baselines.save`, the first run repeats.
+- **Fallback mic.** The `fellBack` notice is not shown in Warmup, LivePitch or Baseline, so the saved noise floor may apply to a different mic (the −60 dBFS cap bounds the harm). Show the notice and suggest the mic check.
+- **Domain imports UI copy.** `src/domain/exercises/` imports `src/ui/i18n/en`. Move `en.ts` to a neutral module before the coaching work.
+- **Latency margin.** Solo p95 is 27.98 ms against the 30 ms gate (about 2 ms spare; max 30.88 ms in 2 of 5 runs). Follow ADR-0002 Evidence: log per-trial timings if p95 stays at 27.98 ms or above.
+- **Before H2/H4 rely on them.** Retry a failed `begin()` in Warmup; don't show `warmupDone` when `markWarmupDone` fails; add an upper bound to the voiced-time e2e.
+
 ## Week-2 exit criteria (spec §13)
 
 - [x] J1 works end to end on `localhost`, with copy approved by `voice-coach` (Task 10).
