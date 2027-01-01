@@ -108,6 +108,13 @@ export function BaselineResult() {
         </details>
       </div>
 
+      <p>
+        <button type="button" onClick={() => navigate("#/practice")}>
+          {en.goToPractice}
+        </button>
+      </p>
+
+      {/* H6: the optional cool-down, after the primary next step. */}
       {coolingDown ? (
         <CoolDown />
       ) : (
@@ -117,12 +124,6 @@ export function BaselineResult() {
           </button>
         </p>
       )}
-
-      <p>
-        <button type="button" onClick={() => navigate("#/practice")}>
-          {en.goToPractice}
-        </button>
-      </p>
     </section>
   );
 }

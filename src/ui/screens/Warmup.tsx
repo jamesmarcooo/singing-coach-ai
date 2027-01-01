@@ -242,6 +242,7 @@ export function Warmup({ engine = audioEngine }: { engine?: AudioEngine }) {
 
       {card && def ? (
         <div className="card">
+          <p className="step-count">{en.warmupCardOf(index + 1, WARMUPS.length)}</p>
           {card.title && <h3>{card.title}</h3>}
           <p>{card.instruction}</p>
           <p

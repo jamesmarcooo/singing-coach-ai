@@ -442,3 +442,18 @@ Same probe and browser; 5 consecutive single runs (`--workers 1`, 5 s apart).
 - typical: pipeline 22 + mic 10 + rAF 8 + scan-out 5 ≈ 45 ms;
 - worst case: summing the p95s and the spec's worst-case budgets gives 25 + 20 + 16 + 10 ≈ 71 ms;
 - unconfirmed until the manual loopback check.
+
+### Latency re-run with the DB worker (2027-01-01, commit 07a0143; all runs pass)
+
+This is the re-run PR #11 asked for, with Week 2 Tasks 8–10 complete and the SQLite worker starting at page load. Local container, Chromium at 44.1 kHz (`baseLatency` 10 ms), `--trace off`.
+
+| Setting | Pipeline p50 (ms) | Pipeline p95 (ms) | Pipeline max (ms) | Render p95 (ms) |
+| --- | --- | --- | --- | --- |
+| Full e2e suite, 82 tests, latency project last and alone (D12) | 25.08 | 25.08 | 25.08 | 0.9 |
+| `--project latency --no-deps`, 5 separate runs | 25.08 | 27.98 in all 5 | 27.98 (3 runs), 30.88 (2 runs) | about 0.8–0.9 |
+
+- An earlier batch of 5 solo runs gave p95 25.08 (2 runs) and 27.98 (3 runs).
+- **Margin:** the solo p95 is about 2 ms under the 30 ms gate, less than one 128-sample hop (2.9 ms). The gate takes the second-slowest of 20 trials, so a run fails if two trials reach 30.88 ms.
+- **Compared with the after-D11 runs:** solo p50 is 25.08 ms, up from 22.2 ms. The cause has not been isolated. Per-trial timings were not recorded, so this run does not show what trial 1 costs with the DB worker starting alongside it (D11).
+- **Action:** no change to any decision or to the gate. Watch the margin at later re-runs. If the gate fails or p95 stays at 27.98 ms or above, log per-trial timings, with and without the DB worker at page load, before changing anything.
+- Back-to-back solo runs can fail at web-server start while the previous preview server is still shutting down. Wait for it to exit; this is not a latency failure.

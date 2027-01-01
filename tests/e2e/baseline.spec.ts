@@ -20,6 +20,13 @@ const fakeMic = (file: string) =>
   ]);
 
 const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
+/** Fails for a red-looking colour: R > 180 with G < 100 and B < 100. */
+function isRed(cssColor: string): boolean {
+  const m = /rgba?\((\d+),\s*(\d+),\s*(\d+)/.exec(cssColor);
+  if (!m) throw new Error(`Unparsed colour: ${cssColor}`);
+  const [r, g, b] = [Number(m[1]), Number(m[2]), Number(m[3])];
+  return r > 180 && g < 100 && b < 100;
+}
 const THRESHOLD_WORDS = [
   en.thresholdQuarter,
   en.thresholdHalf,
@@ -105,6 +112,12 @@ async function answerFirstUntilSaveFails(page: Page): Promise<void> {
   }
 }
 
+/** Waits for the listening game's intro, then taps Start to hear the first pair. */
+async function beginPairs(page: Page, timeout = 30_000) {
+  await expect(page.getByText(en.pairIntro)).toBeVisible({ timeout });
+  await button(page, en.start).click();
+}
+
 async function baselineAttempts(page: Page) {
   const rows = await sql(
     page,
@@ -138,8 +151,30 @@ test.describe("with a constant A3 voice (224 Hz)", () => {
     await expect(readout).toHaveText(en.baselineHearing, { timeout: 3000 });
     await expect(readout.locator("[data-zone]")).toHaveCount(0);
 
-    await expect(page.getByText(en.pairPrompt)).toBeVisible({ timeout: 30_000 });
-    const trials = await answerFirstUntilResult(page);
+    // The listening game is introduced first, and nothing plays until the learner taps Start.
+    await expect(page.getByText(en.pairIntro)).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByText(en.pairPrompt)).toHaveCount(0);
+    await expect(button(page, en.pairFirst)).toHaveCount(0);
+    await page.waitForTimeout(2500);
+    await expect(page.getByText(en.pairIntro)).toBeVisible();
+    await button(page, en.start).click();
+    await expect(page.getByText(en.pairIntro)).toHaveCount(0);
+    await expect(page.getByText(en.pairPrompt)).toBeVisible();
+    // A neutral progress bar (no numbers, never red) that starts empty and only moves forward.
+    const progress = page.getByRole("progressbar", { name: en.pairProgressLabel });
+    await expect(progress).toHaveAttribute("aria-valuenow", "0");
+    await expect(button(page, en.pairFirst)).toBeEnabled({ timeout: 10_000 });
+    const fill = await progress
+      .locator("div")
+      .first()
+      .evaluate((el) => getComputedStyle(el).backgroundColor);
+    expect(isRed(fill)).toBe(false);
+    await button(page, en.pairFirst).click();
+    await expect(progress).not.toHaveAttribute("aria-valuenow", "0");
+    const after = Number(await progress.getAttribute("aria-valuenow"));
+    expect(after).toBeGreaterThan(0);
+    expect(after).toBeLessThan(100);
+    const trials = 1 + (await answerFirstUntilResult(page));
     expect(await zoneWordsSeen(page)).toEqual([]);
     expect(trials).toBeGreaterThan(0);
     expect(trials).toBeLessThanOrEqual(MAX_TRIALS);
@@ -271,7 +306,7 @@ test.describe("a failed save", () => {
     await openBaseline(page);
     await failNextSave(page, 0);
     await button(page, en.start).click();
-    await expect(page.getByText(en.pairPrompt)).toBeVisible({ timeout: 30_000 });
+    await beginPairs(page);
     await answerFirstUntilSaveFails(page);
 
     await expect(page.getByText(en.settingsFailed)).toBeVisible();
@@ -299,7 +334,7 @@ test.describe("a failed save", () => {
     await openBaseline(page);
     await failNextSave(page, 1500);
     await button(page, en.start).click();
-    await expect(page.getByText(en.pairPrompt)).toBeVisible({ timeout: 30_000 });
+    await beginPairs(page);
     await answerFirstUntilSaveFails(page);
     await page.evaluate(() => (window.location.hash = "#/settings"));
     await expect(page.getByRole("heading", { name: en.settingsTitle })).toBeVisible();
@@ -326,7 +361,7 @@ test("silence during matching moves on", async ({ baseURL }) => {
     await expect(page.getByText(en.baselineHum)).toBeVisible();
     await expect(page.getByText(en.baselineHumAgain)).toBeVisible({ timeout: 10_000 });
 
-    await expect(page.getByText(en.pairPrompt)).toBeVisible({ timeout: 40_000 });
+    await beginPairs(page, 40_000);
     // Two retries, then the fallback root, MIDI 50 (D3).
     expect(await sql(page, "SELECT speaking_midi FROM profile")).toEqual([{ speaking_midi: 50 }]);
     await answerFirstUntilResult(page);
@@ -363,6 +398,10 @@ test.describe("result screen", () => {
     await expect(page.getByRole("heading", { name: en.resultHeadline })).toBeVisible();
     await expect(page.getByText(matchSummary(3, 5))).toBeVisible();
     await expect(page.getByText(en.thresholdHalf)).toBeVisible();
+    // "Go to practice" leads; the optional cool-down comes after it.
+    const labels = await page.locator("main button").allTextContents();
+    expect(labels.indexOf(en.goToPractice)).toBeGreaterThanOrEqual(0);
+    expect(labels.indexOf(en.goToPractice)).toBeLessThan(labels.indexOf(en.coolDown));
     // Ear first (J1): the listening result comes before the match summary.
     const main = await page.locator("main").innerText();
     expect(main.indexOf(en.thresholdHalf)).toBeGreaterThanOrEqual(0);

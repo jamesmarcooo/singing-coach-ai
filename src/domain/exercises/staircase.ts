@@ -18,6 +18,11 @@ export interface Staircase {
   /** Answered trials. */
   readonly trials: number;
   readonly reversals: readonly number[];
+  /**
+   * How far along the run is, in [0, 1]: trials / maxTrials or reversals / reversalsToStop,
+   * whichever is further. Never goes back; 1 exactly when done.
+   */
+  readonly progress: number;
   /** Geometric mean of the last reversals; the current difference if there are none. */
   thresholdCents(): number;
 }
@@ -89,6 +94,9 @@ export function createStaircase(opts: StaircaseOptions): Staircase {
     },
     get reversals() {
       return reversals;
+    },
+    get progress() {
+      return Math.min(1, Math.max(trials / maxTrials, reversals.length / reversalsToStop));
     },
     thresholdCents() {
       const last = reversals.slice(-thresholdReversals);

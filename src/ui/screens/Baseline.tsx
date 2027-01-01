@@ -51,7 +51,26 @@ type Step =
   | { kind: "hum"; again: boolean }
   | { kind: "listen"; index: number; target: number }
   | { kind: "turn"; index: number; target: number }
-  | { kind: "pair"; playing: boolean };
+  | { kind: "pairIntro" }
+  /** `progress` in [0, 1]: how far along the listening game is (never goes back). */
+  | { kind: "pair"; playing: boolean; progress: number };
+
+/** Neutral progress bar (§3.4: no numbers shown, never red): blue fill on a grey track. */
+function ProgressBar({ value, label }: { value: number; label: string }) {
+  const percent = Math.round(value * 100);
+  return (
+    <div
+      role="progressbar"
+      aria-label={label}
+      aria-valuemin={0}
+      aria-valuemax={100}
+      aria-valuenow={percent}
+      className="progress"
+    >
+      <div className="progress-fill" style={{ width: `${percent}%` }} />
+    </div>
+  );
+}
 
 /** The flow was left (unmount, engine stopped): stop quietly. */
 class Cancelled extends Error {}
@@ -152,6 +171,8 @@ export function Baseline({
   /** Set once the save has begun: from then on the save, not the leave cleanup, ends things. */
   const savingRef = useRef(false);
   const answer = useRef<((saidFirstHigher: boolean) => void) | null>(null);
+  /** Resolves the listening game's intro (the learner tapped Start). */
+  const proceed = useRef<(() => void) | null>(null);
   const lastVoiced = useRef<LastVoiced | null>(null);
   const lastFrameAt = useRef(0);
 
@@ -370,13 +391,22 @@ export function Baseline({
         rootMidi: root,
         rng: mulberry32(debugSeed() ?? Date.now()),
       });
+      // The intro stays up until the learner taps Start, so he knows what to listen for.
+      setStep({ kind: "pairIntro" });
+      await run.guard(
+        new Promise<void>((resolve) => {
+          proceed.current = resolve;
+        }),
+      );
+      proceed.current = null;
       while (!staircase.done) {
         const trial = staircase.next();
         const higher = trial.baseMidi + trial.deltaCents / 100;
         const [a, b] = trial.higherFirst ? [higher, trial.baseMidi] : [trial.baseMidi, higher];
-        setStep({ kind: "pair", playing: true });
+        const progress = staircase.progress;
+        setStep({ kind: "pair", playing: true, progress });
         await run.guard(tone.playPair(a, b, { timbre }));
-        setStep({ kind: "pair", playing: false });
+        setStep({ kind: "pair", playing: false, progress });
         const said = await run.guard(
           new Promise<boolean>((resolve) => {
             answer.current = resolve;
@@ -414,6 +444,7 @@ export function Baseline({
     return () => {
       run.abort();
       answer.current = null;
+      proceed.current = null;
       setStep({ kind: "ready" });
     };
   }, [
@@ -448,8 +479,15 @@ export function Baseline({
     const resolve = answer.current;
     if (!resolve) return;
     answer.current = null;
-    setStep({ kind: "pair", playing: true });
+    setStep((s) => (s.kind === "pair" ? { ...s, playing: true } : s));
     resolve(saidFirstHigher);
+  }
+
+  function beginPairs() {
+    const resolve = proceed.current;
+    if (!resolve) return;
+    proceed.current = null;
+    resolve();
   }
 
   const showLine = step.kind === "hum" || step.kind === "listen" || step.kind === "turn";
@@ -478,8 +516,17 @@ export function Baseline({
             )}
           </div>
         )}
+        {step.kind === "pairIntro" && (
+          <>
+            <p>{en.pairIntro}</p>
+            <button type="button" onClick={beginPairs}>
+              {en.start}
+            </button>
+          </>
+        )}
         {step.kind === "pair" && (
           <>
+            <ProgressBar value={step.progress} label={en.pairProgressLabel} />
             <p>{en.pairPrompt}</p>
             <div className="actions">
               <button type="button" disabled={step.playing} onClick={() => reply(true)}>

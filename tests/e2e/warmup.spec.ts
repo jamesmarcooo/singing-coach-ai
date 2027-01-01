@@ -74,6 +74,18 @@ test("completing warm-up records it", async ({ page }) => {
   expect(await page.evaluate(() => window.__scai!.engine.running)).toBe(true);
 });
 
+test("each card shows its place in the warm-up", async ({ page }) => {
+  await openWarmup(page);
+  const total = Object.keys(en.warmups).length;
+  await expect(page.getByText(en.warmupCardOf(1, total), { exact: true })).toBeVisible();
+  await button(page, en.start).click();
+  for (const [i, key] of (["W1", "W2", "W3", "W4"] as const).entries()) {
+    await expect(page.getByRole("heading", { name: cardTitle(key) })).toBeVisible();
+    await expect(page.getByText(en.warmupCardOf(i + 1, total), { exact: true })).toBeVisible();
+    await button(page, en.warmupSkipOne).click();
+  }
+});
+
 test("skip asks once", async ({ page }) => {
   await openWarmup(page);
   await button(page, en.warmupSkip).click();

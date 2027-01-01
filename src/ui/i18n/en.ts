@@ -5,7 +5,8 @@ export const en = {
   appTitle: "Singing Coach",
   start: "Start",
   stop: "Stop",
-  prompt: 'Press Start, then hum or sing a relaxed "ah" somewhere comfortable.',
+  prompt:
+    'Press Start, then hum or sing a relaxed "ah". Slide gently up or down until it says "Right on!"',
   zone: {
     on: "Right on!",
     "close-high": "A little high, come down slightly",
@@ -55,11 +56,13 @@ export const en = {
     "About 3 minutes of easy sounds to wake up your voice. Keep it quiet and comfortable. Nothing here is scored: the line just shows what your voice is doing.",
   /** Each card: the part before the first ": " is shown as its title, the rest as the instruction. */
   warmups: {
-    W1: "Lip trills: let your lips flutter as you blow ('brrr') and slide gently up and down, staying in the easy middle of your voice. If your lips won't flutter, a buzzy 'vvv' works just as well.",
-    W2: "Humming glides: with your lips closed, hum 'mm' up three steps and back down, like do-mi-sol-mi-do. Start on any comfortable note.",
-    W3: "Straw slides (optional): hum through a straw and slide gently up and down. No straw? Skip this one.",
-    W4: "Yawn-sigh: begin a lazy yawn, then let a soft 'haaa' float down from a comfortable high note to a low one. Repeat a few times.",
+    W1: "Lip trills: Let your lips flutter as you blow ('brrr') and slide gently up and down, staying in the easy middle of your voice. If your lips won't flutter, a buzzy 'vvv' works just as well.",
+    W2: "Humming glides: With your lips closed, hum 'mm' up three notes and back down, like do-mi-sol-mi-do. Start on any comfortable note.",
+    W3: "Straw slides (optional): Hum through a straw and slide gently up and down. No straw? Skip this one.",
+    W4: "Yawn-sigh: Begin a lazy yawn, then let a soft 'haaa' float down from a comfortable high note to a low one. Repeat a few times.",
   },
+  /** Card header: where this card sits in the warm-up (wording from voice-coach). */
+  warmupCardOf: (i: number, n: number) => `${i} of ${n}`,
   warmupSkip: "Skip warm-up",
   /** H1: asked once when the learner skips the warm-up. */
   warmupSkipConfirm: "Voices like a warm-up. Skip anyway?",
@@ -68,13 +71,14 @@ export const en = {
   warmupKeepGoing: "Keep warming up",
   warmupNext: "Next",
   warmupSkipOne: "Skip this one",
-  warmupDone: "Nice work. Your voice is warmed up and ready.",
+  warmupDone:
+    "Nice work. Your voice is warmed up and ready. Next: two short listening and singing games.",
   /** The card's countdown, as minutes:seconds. */
   warmupTimeLeft: (sec: number) => `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, "0")}`,
   welcomeTitle: "Let's find your voice",
   /** `*word*` marks emphasis. */
   welcomeBody:
-    "We'll find *your* notes, not judge them. This takes about 6 minutes: a quick mic check, a gentle warm-up, then a few short listening and singing games.",
+    "We'll find *your* notes, not judge them. This takes about 6 minutes: a quick mic check, a gentle warm-up, then two short listening and singing games.",
   letsStart: "Let's start",
   homeFreePractice: "Free practice",
   homeSettings: "Settings",
@@ -112,6 +116,11 @@ export const en = {
   baselineHearing: "Hearing you…",
   /** Progress through the pitch-match tones. */
   baselineNoteOf: (i: number, n: number) => `Note ${i} of ${n}`,
+  /** Shown once, above pairPrompt, before the first pair plays (developer to render). */
+  pairIntro:
+    "Second game: you'll hear two notes, one after the other. Tap the one that sounded higher. Some pairs are very close on purpose, so guessing is part of it.",
+  /** Aria-label for the neutral progress bar of the listening game (developer to render). */
+  pairProgressLabel: "Listening game progress",
   pairPrompt: "Which note was higher? If you're not sure, go with your first feeling.",
   pairFirst: "First was higher",
   pairSecond: "Second was higher",
@@ -135,7 +144,7 @@ export const en = {
   thresholdStep:
     "You can hear the difference between two neighbouring piano keys. That's the building block of every melody, and it sharpens quickly with practice.",
   thresholdMore:
-    "Notes that sit very close together are the trickiest to tell apart, and ears sharpen with practice. A short listening game in each session will train it.",
+    "You finished both games, so now we know exactly where to start. Notes that sit very close together are the trickiest to tell apart, and ears sharpen with practice.",
   advanced: "Advanced details",
   /** Advanced only: the listening-check threshold, in cents. */
   advancedThreshold: (cents: number) =>

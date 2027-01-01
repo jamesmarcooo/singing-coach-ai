@@ -44,6 +44,13 @@ function screenshotter(page: Page): Shoot {
   };
 }
 
+/** Collects uncaught page errors; `expect(errors).toEqual([])` at the end fails on any. */
+function watchPageErrors(page: Page): string[] {
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(String(e)));
+  return errors;
+}
+
 function sql(page: Page, query: string) {
   return page.evaluate((q) => window.__scai!.sql!(q), query);
 }
@@ -120,7 +127,12 @@ async function walkFirstRun(page: Page, shoot: Shoot = noShots) {
   await shoot("baseline-listen");
   await expect(page.getByText(en.baselineYourTurn)).toBeVisible({ timeout: 5000 });
   await shoot("baseline-your-turn");
-  await expect(page.getByText(en.pairPrompt)).toBeVisible({ timeout: 30_000 });
+  // The listening game is introduced before the first pair plays.
+  await expect(page.getByText(en.pairIntro)).toBeVisible({ timeout: 30_000 });
+  await shoot("listening-intro");
+  await button(page, en.start).click();
+  await expect(page.getByText(en.pairPrompt)).toBeVisible();
+  await expect(page.getByRole("progressbar", { name: en.pairProgressLabel })).toBeVisible();
   await answerUntilResult(page, shoot);
 
   // Result, with the Advanced disclosure closed.
@@ -138,6 +150,7 @@ async function walkFirstRun(page: Page, shoot: Shoot = noShots) {
 
 test("first run end to end", async ({ page }) => {
   test.setTimeout(180_000);
+  const errors = watchPageErrors(page);
   const shoot = screenshotter(page);
   await openApp(page);
   await walkFirstRun(page, shoot);
@@ -153,11 +166,13 @@ test("first run end to end", async ({ page }) => {
   await expect(page.getByRole("link", { name: en.homeFreePractice })).toBeVisible();
   await expect(page).not.toHaveURL(/#\/welcome$/);
   await shoot("home-after-reload");
+  expect(errors).toEqual([]);
 });
 
 // Review Focus 1: a reload mid-baseline leaves an unfinished session that never counts.
 test("reload mid-baseline restarts cleanly", async ({ page }) => {
   test.setTimeout(240_000);
+  const errors = watchPageErrors(page);
   await openApp(page);
   await expect(page).toHaveURL(/#\/welcome$/);
   await page.evaluate(() => (window.location.hash = "#/warmup"));
@@ -165,15 +180,33 @@ test("reload mid-baseline restarts cleanly", async ({ page }) => {
   await button(page, en.warmupSkip).click();
   await button(page, en.warmupSkipAnyway).click();
   await expect(page).toHaveURL(/#\/baseline$/);
-  await expect(page.getByRole("heading", { name: en.baselineNoteOf(3, 5) })).toBeVisible({
-    timeout: 30_000,
-  });
-  await expect(page.getByText(en.baselineListen)).toBeVisible();
+  // Pinned to tone 3: its heading and the listen step together, while the tone plays.
+  await page.waitForFunction(
+    ({ heading, listen }) => {
+      const h3 = [...document.querySelectorAll("h3")].some((h) => h.textContent === heading);
+      return h3 && document.body.innerText.includes(listen);
+    },
+    { heading: en.baselineNoteOf(3, 5), listen: en.baselineListen },
+    { timeout: 30_000, polling: 50 },
+  );
   await page.reload();
   await page.waitForFunction(() => window.__scai?.sql && window.__scai.repo);
+  // The reloaded screen renders (the baseline's ready step), not a blank page.
+  await expect(page.getByRole("heading", { name: en.baselineTitle })).toBeVisible();
+  // Tones 1 and 2 were scored in the half-written session; tone 3 was not.
+  expect(
+    await sql(
+      page,
+      "SELECT a.session_id, s.ended_at FROM attempt a JOIN session s ON s.id = a.session_id WHERE a.kind = 'baseline'",
+    ),
+  ).toEqual([
+    { session_id: expect.anything(), ended_at: null },
+    { session_id: expect.anything(), ended_at: null },
+  ]);
 
   await openApp(page);
   await expect(page).toHaveURL(/#\/welcome$/);
+  await expect(page.getByRole("heading", { name: en.welcomeTitle })).toBeVisible();
   expect(
     await page.evaluate(() => window.__scai!.repo!.settings.get("firstRunDoneAt")),
   ).toBeUndefined();
@@ -194,4 +227,5 @@ test("reload mid-baseline restarts cleanly", async ({ page }) => {
   ).not.toBeNull();
   await openApp(page);
   await expect(page.getByRole("link", { name: en.homeFreePractice })).toBeVisible();
+  expect(errors).toEqual([]);
 });
