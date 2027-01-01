@@ -296,3 +296,34 @@ test("a breath comes before each siren", async ({ page }) => {
   await button(page, en.rangeEnough).click();
   await expect(page.getByText(en.rangeSirenDown)).toBeVisible();
 });
+
+test("a session that won't end after the save is retried once, then reported", async ({ page }) => {
+  test.setTimeout(60_000);
+  await openRangeTest(page, "baritone");
+  await page.evaluate(() => {
+    const w = window as unknown as { endCalls: number };
+    w.endCalls = 0;
+    window.__scai!.repo!.sessions.end = () => {
+      w.endCalls++;
+      return Promise.reject(new Error("disk full"));
+    };
+  });
+  await button(page, en.start).click();
+  // The shortest way through: "That's enough" at each phase.
+  for (const text of [en.rangeSirenUp, en.rangeSirenDown]) {
+    await expect(page.getByText(text)).toBeVisible({ timeout: 5000 });
+    await button(page, en.rangeEnough).click();
+  }
+  await expect(sustain(page)).toHaveAttribute("data-phase", "up", { timeout: 5000 });
+  await button(page, en.rangeEnough).click();
+  await expect(sustain(page)).toHaveAttribute("data-phase", "down");
+  await button(page, en.rangeEnough).click();
+
+  // The result is saved, but its session never ended, so it wouldn't show as the latest range:
+  // the learner is told, rather than sent on to a result that can't be found.
+  await expect(page.getByText(en.dbError)).toBeVisible({ timeout: 5000 });
+  await expect(page.getByText(en.rangeCooldown)).toHaveCount(0);
+  expect(await page.evaluate(() => (window as unknown as { endCalls: number }).endCalls)).toBe(2);
+  expect(await sql(page, "SELECT COUNT(*) AS n FROM range_result")).toEqual([{ n: 1 }]);
+  expect(await page.evaluate(() => window.__scai!.engine.running)).toBe(false);
+});

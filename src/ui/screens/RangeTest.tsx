@@ -120,6 +120,8 @@ export function RangeTest({
   });
   const [sung, setSung] = useState<Sung | null>(null);
   const [coolingDown, setCoolingDown] = useState(false);
+  /** The result was saved but its session wouldn't end: shown as a storage problem (en.dbError). */
+  const [endFailed, setEndFailed] = useState(false);
   /** Set once the save has begun: from then on the save, not the leave cleanup, ends things. */
   const savingRef = useRef(false);
   /** Resolves the current siren or held note's wait for "That's enough". */
@@ -333,8 +335,9 @@ export function RangeTest({
         enough.current = null;
         cue({ kind: "rest" });
         if (got === ENOUGH || got === null) {
-          // The attempt in progress isn't judged or stored.
+          // The attempt in progress isn't judged or stored, and its frames aren't kept (qa N-1).
           abandoned = true;
+          frames.stop();
           protocol.learnerStop();
           continue;
         }
@@ -418,8 +421,20 @@ export function RangeTest({
         await finish(sid).catch(noop);
         return;
       }
-      // The range is saved; a failed session end doesn't undo that (qa M-3, in part).
-      await finish(sid).catch(noop);
+      // The range is saved, but `range.latest()` only finds it once its session has ended: retry
+      // the end once (the store has already let the session go, so straight to the repo), and
+      // if it still fails, say so rather than moving on to a result that can't be found (qa N-2).
+      try {
+        await finish(sid);
+      } catch {
+        try {
+          await repo.sessions.end(sid);
+        } catch {
+          setEndFailed(true);
+          setState({ step: "error", reason: "db" });
+          return;
+        }
+      }
       setState((prev) => (prev?.step === "saving" ? { step: "cooldown" } : prev));
     })();
   }, [sung, sessionId, repo, finish, engine]);
@@ -544,7 +559,7 @@ export function RangeTest({
         {state.step === "error" && state.reason === "mic" && (
           <p role="alert">{MIC_MESSAGE[micError ?? "unknown"]}</p>
         )}
-        {failed && <p role="alert">{en.settingsFailed}</p>}
+        {failed && <p role="alert">{endFailed ? en.dbError : en.settingsFailed}</p>}
         {showStart && (
           <button type="button" disabled={starting || prefs === null} onClick={() => void start()}>
             {state.step === "error" ? en.tryAgain : en.start}

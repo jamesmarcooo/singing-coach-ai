@@ -126,8 +126,16 @@ export function easeOffAfter(
   return step.phase === "up" ? "high" : "low";
 }
 
-/** A sustain attempt's row, and the note event it would give the voice model (null if silent). */
-export type SustainRecord = { attempt: NewAttempt; note: NewNoteEvent | null };
+/**
+ * A sustain attempt's row, the note event it would give the voice model (null if silent), and the
+ * target and strain flag `saveAttempts` needs.
+ */
+export type SustainRecord = {
+  attempt: NewAttempt;
+  note: NewNoteEvent | null;
+  targetMidi: number;
+  strained: boolean;
+};
 
 /**
  * One sustain attempt as stored: a `kind: "range"` attempt, scored 1 for a success and 0
@@ -155,6 +163,8 @@ export function sustainRecord(input: {
   const sd = result.success ? result.sdCents : null;
   const voiced = result.windowSdCents !== null;
   return {
+    targetMidi: result.targetMidi,
+    strained: result.strained,
     attempt: {
       sessionId: input.sessionId,
       kind: "range",
@@ -189,16 +199,21 @@ export function sustainRecord(input: {
  * The attempts to save: every row, in order, with at most one note event per semitone per test,
  * on the last voiced attempt at that note (voice-coach E16). The retry is a second chance, not a
  * second sample, so a hit after a slow start counts once as a hit and two misses once as a miss.
+ *
+ * A note with any strain-flagged attempt gets no event at all (voice-coach ruling on qa M-6): a
+ * flagged hit would raise the learned top and the stretch ceiling, which is the strain proxy
+ * pushing (H5, hard rule 5); and the proxy errs towards false alarms, so it isn't a miss either.
  */
 export function saveAttempts(
   records: readonly SustainRecord[],
 ): { attempt: NewAttempt; notes: NewNoteEvent[] }[] {
+  const strained = new Set(records.filter((r) => r.strained).map((r) => r.targetMidi));
   const lastVoiced = new Map<number, number>();
   records.forEach((r, i) => {
-    if (r.note !== null) lastVoiced.set(r.note.targetMidi, i);
+    if (r.note !== null && !strained.has(r.targetMidi)) lastVoiced.set(r.targetMidi, i);
   });
   return records.map((r, i) => ({
     attempt: r.attempt,
-    notes: r.note !== null && lastVoiced.get(r.note.targetMidi) === i ? [r.note] : [],
+    notes: r.note !== null && lastVoiced.get(r.targetMidi) === i ? [r.note] : [],
   }));
 }

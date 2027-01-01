@@ -265,6 +265,27 @@ describe("saveAttempts (voice-coach E16: one event per semitone, from the last v
     expect(scores(out)).toEqual([[], []]);
   });
 
+  it("a strained success gives no event, but keeps its row (voice-coach M-6)", () => {
+    const out = saveAttempts([rec(62, 1, { strained: true })]);
+    expect(scores(out)).toEqual([[]]);
+    expect(out[0]!.attempt.params).toMatchObject({ targetMidi: 62, strained: true });
+  });
+
+  it("a miss followed by a strained success gives no event", () => {
+    const out = saveAttempts([rec(62, 1, { success: false }), rec(62, 2, { strained: true })]);
+    expect(scores(out)).toEqual([[], []]);
+  });
+
+  it("a strained miss followed by a hit gives no event either", () => {
+    const out = saveAttempts([rec(62, 1, { success: false, strained: true }), rec(62, 2, {})]);
+    expect(scores(out)).toEqual([[], []]);
+  });
+
+  it("a strained note leaves its neighbours' events intact", () => {
+    const out = saveAttempts([rec(60, 1, {}), rec(61, 1, {}), rec(62, 1, { strained: true })]);
+    expect(scores(out)).toEqual([[[60, 1]], [[61, 1]], []]);
+  });
+
   it("notes are kept apart per semitone", () => {
     const out = saveAttempts([rec(50, 1, {}), rec(51, 1, {}), rec(49, 1, { success: false })]);
     expect(scores(out)).toEqual([[[50, 1]], [[51, 1]], [[49, 0]]]);

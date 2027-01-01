@@ -52,6 +52,10 @@ export function collectFrames(engine: AudioEngine, run: Run) {
   });
   run.onAbort(off);
   return {
+    /** Unsubscribes now: for a capture that won't be awaited (e.g. the step was abandoned). */
+    stop(): void {
+      off();
+    },
     until(t: number, backstopMs: number): Promise<EngineFrame[]> {
       endT = t;
       return run.guard(
