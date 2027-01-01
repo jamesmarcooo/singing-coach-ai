@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { skipFirstRun } from "./support/first-run";
 // Brings the typed `window.__scai` global into scope.
 import type {} from "../../src/debug";
 
@@ -10,7 +11,7 @@ import type {} from "../../src/debug";
  * resume, and a learner who changed pitch during the tone would first see the stale note.
  */
 test("mute resets the pitch history: no stale pre-tone note after the window", async ({ page }) => {
-  await page.goto("/?debug=1");
+  await skipFirstRun(page);
   const r = await page.evaluate(async () => {
     const { engine, tone } = window.__scai!;
     const sleep = (ms: number) => new Promise((res) => setTimeout(res, ms));
@@ -60,7 +61,7 @@ test("mute resets the pitch history: no stale pre-tone note after the window", a
 });
 
 test("measureNoiseFloor rejects when the engine stops mid-window", async ({ page }) => {
-  await page.goto("/?debug=1");
+  await skipFirstRun(page);
   const outcome = await page.evaluate(async () => {
     const { engine } = window.__scai!;
     await engine.startWithSource((ctx) => {

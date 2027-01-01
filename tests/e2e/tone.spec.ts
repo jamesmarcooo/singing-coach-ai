@@ -1,5 +1,6 @@
 import { fileURLToPath } from "node:url";
 import { chromium, expect, test } from "@playwright/test";
+import { skipFirstRun } from "./support/first-run";
 import { chromiumLaunchOptions } from "./support/launch";
 // Brings the typed `window.__scai` global into scope.
 import type {} from "../../src/debug";
@@ -18,7 +19,7 @@ test.use({ launchOptions: fakeMic("tone-224hz.wav") });
 
 test.describe("with the 224 Hz tone as mic", () => {
   test("tone mutes the mic", async ({ page }) => {
-    await page.goto("/?debug=1");
+    await skipFirstRun(page);
 
     const r = await page.evaluate(async () => {
       const { engine, tone } = window.__scai!;
@@ -72,7 +73,7 @@ test.describe("with the 224 Hz tone as mic", () => {
   });
 
   test("noise floor of the tone is above −45 dBFS", async ({ page }) => {
-    await page.goto("/?debug=1");
+    await skipFirstRun(page);
     const db = await page.evaluate(async () => {
       const { engine } = window.__scai!;
       await engine.start();
@@ -85,7 +86,7 @@ test.describe("with the 224 Hz tone as mic", () => {
   });
 
   test("measureNoiseFloor works on a source and leaves the gate alone", async ({ page }) => {
-    await page.goto("/?debug=1");
+    await skipFirstRun(page);
     const r = await page.evaluate(async () => {
       const { engine } = window.__scai!;
       let osc: OscillatorNode | undefined;
@@ -115,7 +116,7 @@ test.describe("with the 224 Hz tone as mic", () => {
   });
 
   test("measureNoiseFloor rejects an invalid window", async ({ page }) => {
-    await page.goto("/?debug=1");
+    await skipFirstRun(page);
     const outcomes = await page.evaluate(async () => {
       const { engine } = window.__scai!;
       await engine.start();
@@ -132,7 +133,7 @@ test.describe("with the 224 Hz tone as mic", () => {
   });
 
   test("a mute window set while stopped does not carry into the next session", async ({ page }) => {
-    await page.goto("/?debug=1");
+    await skipFirstRun(page);
     const voiced = await page.evaluate(async () => {
       const { engine } = window.__scai!;
       // The next session's clock starts near 0, so this would mute everything if it were kept.
@@ -151,7 +152,7 @@ test.describe("with the 224 Hz tone as mic", () => {
   });
 
   test("a tone requested while the engine is starting is still muted", async ({ page }) => {
-    await page.goto("/?debug=1");
+    await skipFirstRun(page);
     const r = await page.evaluate(async () => {
       const { engine, tone } = window.__scai!;
       const frames: { emittedAt: number; voiced: boolean }[] = [];
@@ -179,7 +180,7 @@ test.describe("with the 224 Hz tone as mic", () => {
   });
 
   test("playPair returns both schedules on the engine's clock, each muted", async ({ page }) => {
-    await page.goto("/?debug=1");
+    await skipFirstRun(page);
     const r = await page.evaluate(async () => {
       const { engine, tone } = window.__scai!;
       await engine.start();
@@ -212,7 +213,7 @@ test.describe("with the 224 Hz tone as mic", () => {
   });
 
   test("measureNoiseFloor rejects while the engine is stopped", async ({ page }) => {
-    await page.goto("/?debug=1");
+    await skipFirstRun(page);
     const outcome = await page.evaluate(() =>
       window.__scai!.engine.measureNoiseFloor(100).then(
         () => "resolved",
@@ -229,7 +230,7 @@ test("noise floor of silence is at most −100 dBFS", async ({ baseURL }) => {
   try {
     const context = await browser.newContext({ baseURL, permissions: ["microphone"] });
     const page = await context.newPage();
-    await page.goto("/?debug=1");
+    await skipFirstRun(page);
     const db = await page.evaluate(async () => {
       const { engine } = window.__scai!;
       await engine.start();
