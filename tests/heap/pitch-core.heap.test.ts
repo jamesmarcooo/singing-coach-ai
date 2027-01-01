@@ -15,6 +15,14 @@ const SR = 48000;
 const ANALYSES = 5000;
 const WARMUP = 5000;
 const THRESHOLD_BYTES = 64 * 1024;
+/**
+ * Each test runs WARMUP + 2 × ANALYSES = 15,000 analyses. At 96 kHz in low mode that's a
+ * 3072-sample window whose FFT pitchy pads to 8192, ~4.5× the 48 kHz work (~320 µs vs ~70 µs
+ * per analysis in a container), so it can overrun Vitest's 5 s default. The time is compute,
+ * not allocation. Don't cut ANALYSES to speed it up: fewer calls would let a small per-call
+ * allocation (e.g. a 16-byte boxed double) slip under THRESHOLD_BYTES.
+ */
+const HEAP_TEST_TIMEOUT_MS = 30_000;
 
 function collect(): () => void {
   const gc = globalThis.gc;
@@ -51,7 +59,7 @@ const signal = synth("saw", constant(220), 1, SR);
 const blocks = hopBlocks(signal, HOP);
 const hops = blocks.length;
 
-describe("audio hot path heap growth", () => {
+describe("audio hot path heap growth", { timeout: HEAP_TEST_TIMEOUT_MS }, () => {
   test("PitchAnalyzer: 5,000 analyses grow the heap by < 64 KB", () => {
     const analyzer = new PitchAnalyzer({ sampleRate: SR });
     // The harness must not allocate either:
