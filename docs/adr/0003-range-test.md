@@ -1,9 +1,9 @@
 # ADR-0003: Range test, range analysis and voice type (Week 3)
 
 - **Status:** Accepted
-- **Date:** 2027-01-01 (amended 2027-01-01: D2 segmentation rewritten in `49e7959` and `a869784`, D7 implemented in `77d6026`; Task 4 protocol, H5 window signals and R3 amendment in `7c392eb`, `4169a28`, `d8ef43d`; final-review fix wave `b8c7f4c`..`014f6f3`: gap bridging, R7 amended, `voiceTypeFor`, caller contracts, D9 ruling on 10 dB cells)
-- **Spec:** §6.2 (range, voice type, learned voice fit), §3.5 (H2, H3, H5, H6, H9), §2.1 (persona), §8.1 (`range_result`, `note_stats`)
-- **Plan:** `docs/superpowers/plans/2027-01-01-week-3-range-and-voice-model.md`, Tasks 3–5
+- **Date:** 2027-01-01 (amended 2027-01-01: D2 segmentation rewritten in `49e7959` and `a869784`, D7 implemented in `77d6026`; Task 4 protocol, H5 window signals and R3 amendment in `7c392eb`, `4169a28`, `d8ef43d`; final-review fix wave `b8c7f4c`..`014f6f3`: gap bridging, R7 amended, `voiceTypeFor`, caller contracts, D9 ruling on 10 dB cells; Week 3C, Tasks 6–8: D10 voice-model events from the range test, D11 no heat on the range result)
+- **Spec:** §6.2 (range, voice type, learned voice fit), §3.5 (H2, H3, H5, H6, H9), §2.1 (persona), §8.1 (`range_result`, `note_stats`), §4.1 M8 and M11 (D11)
+- **Plan:** `docs/superpowers/plans/2027-01-01-week-3-range-and-voice-model.md`, Tasks 3–5 (D10 and D11: Tasks 7–8 and their execution notes)
 
 ## Context
 
@@ -235,6 +235,34 @@ The fixture results don't change, because comfortable already sits inside full t
 
 A narrower full range at 10 dB is the safe direction. It under-claims what the learner reached, and the voice model's priors simply start more conservatively outside comfortable.
 
+### D10: Which range-test attempts update the voice model (amendment, Week 3C)
+
+Task 5 seeds S8 from the range test: `saveCompleted` applies the test's note events to `note_stats` (seeded by its priors). Task 7 planned one note event per sustain, scored 1 or 0. Building the screen showed that this lets silence, a hesitant first try and the strain proxy move the model. The rules as built (`sustainRecord` and `saveAttempts` in `src/ui/range-flow.ts`, unit-tested):
+
+- **Every attempt keeps its row** (`kind: "range"`, `exerciseId: "RANGE"`), with `hit_rate` and params (phase, attempt, strained). The rules below filter only the **note events**. The protocol's stepping and its two-miss stop (D1) are unchanged: a filtered attempt still counts as a miss there.
+- **Silent attempts give no event** (`voice-coach` Task 7 E15). "Silent" means under 0.3 s of voiced frames after the onset (`windowSdCents === null`, the §6.2 stable-note minimum; a cough or click doesn't count as voice). Silence is evidence about nerves, the mic or reading time, not about the note. A shy learner goes quiet on the first notes, at `speakingMidi` and just below, which are the centre of his comfortable range; counting them as misses would pull his easiest notes out of the learned range and steer early practice away from them, against the 70–85% success target (§3.1).
+- **One event per semitone per test, from the last voiced attempt** (E16). A successful retry gives one hit; two voiced misses give one miss; silent then voiced uses the voiced one. The test samples each note once (D1); the retry is a second chance, not a second sample, so a slow start doesn't mark a comfortable note as shaky. Up and down targets never overlap, so keying on the semitone is safe.
+- **Strained notes give no event** (qa M-6, `voice-coach` ruling). If any attempt at a semitone is strain-flagged in this test, that semitone gets no event, hit or miss. A strained hit adds α at the top of the range, which can raise the learned comfortable top and with it the stretch ceiling (top + 2, §0 D10), so the strain proxy would push. H5 says it only backs off, and hard rule 5 requires that in code. The proxy errs toward false positives, so a miss would be wrong too: "no evidence" is the honest reading.
+- **Not octave-folded** (D5, unchanged).
+
+This refines §6.2's S8 update rule ("each scored note event … adds a hit or a miss") for the range test only: the test's job is to seed the model with honest evidence. Exercise and song events (Week 4 on) follow §6.2 as written unless a later ADR says otherwise. The rules don't change the range analysis: `analyseRange` still receives the stable notes of every judged attempt, strained ones included (a silent attempt has none).
+
+### D11: No per-note heat on the range result screen yet (deviation from §4.1 M8; amendment, Week 3C)
+
+**Spec.** §4.1 M8: the keyboard strip shows full range (light), comfortable range (solid), "and the per-note accuracy heatmap once data exists". Task 8 built heat into the strip (`keyboardLayout` gives a `heat` value once α + β ≥ 6, drawn as opacity).
+
+**Decision** (`voice-coach` Task 8 E14, accepted by the controller and the final review). `RangeResult` doesn't pass `stats` to `KeyboardStrip` and doesn't call `voiceModel.load`. No other screen renders the strip in Week 3, so the heatmap isn't shown anywhere yet. The heat support in `keyboardLayout` and its unit tests stay.
+
+**Why:**
+- The result screen is framed as "today's snapshot", but heat comes from the voice model across sessions. Two sources under one caption would mislead.
+- Opacity is an unlabelled encoding. A paler key reads as "weaker note", and a faded solid key is hard to tell from a light "Also reached" key.
+- After later practice a key could visibly fade, a visible demotion (§3.3 "never demote visibly").
+- After a single test α + β rarely reaches 6, so nothing visible is lost today; this only stops heat appearing silently later.
+
+**What brings it back.** The progress view (M11 / J6, Week 4 per §13) shows the per-note map with its own legend and wording, as J6 describes: solid notes "solid", lower ones "getting there"; never a fade without a label. `voice-coach` reviews the legend and the encoding. The Task 8 qa notes on heat (unmeasured keys look stronger than measured ones, translucent black keys, no test of the opacity mapping) are inputs to that design. M8 is met in full when that lands; the range result may then link to it, but doesn't draw heat itself unless a new ruling says so.
+
+**Alternatives considered:** heat on the result with a legend (rejected for now: it still mixes today's snapshot with the cross-session model on one screen); drop heat from the strip entirely (rejected: M8 and M11 want it, and the layout code is tested).
+
 ## Alternatives considered
 
 - **Two sustains per semitone, as in §6.2:** rejected. It doubles the sustain phase to about 10 minutes, with the extra time at the edges, against H3 and D12. S8 supplies the repeated evidence over real practice instead.
@@ -261,6 +289,8 @@ A narrower full range at 10 dB is the safe direction. It under-claims what the l
   - a stable note bridges unvoiced gaps of up to 4 frames (D2);
   - the fallback width rule (below 7 → full);
   - §8.1 `range_result` gains `voice_type_json` and `comfortable_source`.
+  - S8 seeding from the range test skips silent and strained attempts and takes one event per semitone (D10);
+  - §4.1 M8's heatmap is shown in the progress view (M11), not on the range result (D11).
 - **"Between" is rare** (two 1-semitone bands of midpoints). The hedge lives in the copy instead: always "likely", and always the snapshot line.
 - **The baritone fixture sits on the boundary.** 48–62 gives a margin of exactly 1.0. A comfortable result of 47–62 gives "between bass and baritone" (unit-tested). The fixture gate still passes because the measured ranges are exact, but a ±1 semitone change in comfortable can flip the label between "likely" and "between". That is acceptable, since both are honest, hedged wordings.
 - **Test length:** the stepping is bounded at 19 up and 15 down steps plus retries. In practice H3 ends each phase well before the limits.
@@ -288,6 +318,8 @@ A narrower full range at 10 dB is the safe direction. It under-claims what the l
   - There are no octave-low answers inside the stepping, because those targets are never reached before the two-fail stop. They are covered by the separate octave-low fixture cases.
   - The timing is fixed: 0.3 s reaction, 0.3 s lead-in and tail around each siren, ±20-cent vibrato at 5.5 Hz, "oo" timbre.
   - Exact results on fixtures do not show accuracy on a real voice. The owner's first real range test is the real check.
+- **`speakingMidi` clamp (watch item, `voice-coach`).** The probe clamps to 40–60, and 60 (C4) is high for a male speaking voice, so a probe octave error could start the sustains at C4. The two-miss stop keeps it safe. If qa's accuracy runs show probe octave errors, consider 40–57 or an absolute sustain ceiling at the tenor band top (72).
+- **A silent probe stores 50 as `profile.speaking_midi`** when there was no earlier value (qa M-4), so a default looks measured. Settle it before anything reads `speaking_midi` as measured (plan execution notes, Tasks 6–8).
 - **Male bands only.** A user whose range sits above C3–C5 gets "likely tenor" at best. Acceptable for the single-user MVP (§0 D1).
 - **Strain is a proxy** (§3.5 coach challenge): it can only end a phase early, never extend one.
 - **H5 thresholds are unproven on real voices.**

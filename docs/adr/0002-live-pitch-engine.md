@@ -503,3 +503,7 @@ In run 5 both conditions had a slow trial 1 (A 30.88; B 30.88 in trials 1 and 2)
 - (c) `getAppDb()` is deferred until after first paint or idle, with the rest unchanged.
 
 If the worker's start-up (wasm, OPFS, migrations) or steady chatter is the cause, the likely fix is to defer or stagger DB start so it does not overlap engine start, and to make sure no repo query or re-render runs at audio-frame rate. If it is UI rendering, fix the renders. Any fix that changes a decision gets its own amendment here. The gate does not move.
+
+### DB-worker latency spike, Week 3C (2027-01-01)
+
+(results to follow)

@@ -555,3 +555,80 @@ Where these notes and the task text above disagree, the notes record what was de
 - `.claude/agents/voice-coach.md` still lists `src/ui/i18n/**`; it should be `src/i18n/**` (owner: agent config).
 - Warm-up `dbFailed` after joining a session leaves the mic on; no automated banned-word test over `en`.
 - `tests/accuracy/synthetic.test.ts`: its 120 s `beforeAll` times out in slow containers (the matrix takes about 200 s here, 66 s on the owner's machine).
+
+## Execution notes, Tasks 6–8
+
+Where these notes and the task text above disagree, the notes record what was decided during execution. The rulings came from the controller, `voice-coach` (E-numbers are from its Task 7 and Task 8 reviews, numbered separately per task), `qa` (M-, N-, I-, r- and m-numbers) and the final whole-branch review. The spec deviation (no heat on the result screen) and the voice-model event rules are also recorded in ADR-0003 D10 and D11.
+
+### Rulings
+
+1. **Fake singer `speak` uses the singer's own `speakingMidi`** (Task 6). The task text says "50 ± 1.5"; the singer speaks at `spec.speakingMidi` ± 1.5 instead, so the baritone speaks at 50 as written and the tenor at 55. A literal 50 would leave the tenor's `speakingMidi` unused and make it speak unlike itself. The siren glide is an exponential frequency ramp (linear in semitones, like `sirenAudio`). A cue is ignored unless the engine is running on the singer, so screens cue after `start()` resolves, when each capture window opens.
+2. **Fast-mode timings for the range test** (`?debug=1&fast=1`, `rangeTimings` in `src/ui/range-flow.ts`). They are not strictly proportional:
+
+   | Step | Real | Fast |
+   | --- | --- | --- |
+   | Speaking probe | 5 s | 2 s |
+   | Breath before each siren (ruling 4) | 1.5 s | 0.3 s |
+   | Siren window | 6 s | 3 s |
+   | Sustain window | 3.5 s | 2.5 s |
+   | Reference tone | 1000 ms | 1000 ms |
+   | Cool-down (shared W4 flag) | 30 s | 1 s |
+
+   A plain 0.5× window (1.75 s) leaves no room for the 1.5 s hold after the 80 ms mute tail and the onset. A fast siren keeps its 0.5 s holds at each end.
+3. **`RangeFlowState` is extended** (additive to the Task 7 interface): the `sustain` variant gains `stage: "listen" | "hold"`, and the `siren` variant gains `breathe: boolean` (ruling 4).
+4. **Pacing edits to the flow** (`voice-coach` Task 7 E10–E12): a 1.5 s breath ("Take a breath…") before each siren, with "That's enough" live during it; on a retry the listen stage says "Here's that note once more…"; throughout the down phase "Now some lower notes." shows above the listen or hold line.
+5. **"That's enough" during sirens** (the task text doesn't say): up sirens → down sirens → sustains. The partial window is dropped, because only closed windows are segmented and a cut-off siren tells us nothing reliable. In the up sustains it moves to the down sustains; in the down sustains it finishes and saves. `voice-coach` approved this: it always ends what is in progress and never sends the learner higher.
+6. **R1: save → finish the session → cool-down → result**, against the Task 7 flow's cooldown → saving order. The flow is now: singing ends → `saving` (mic off) → `range.saveCompleted` (one transaction, unchanged) → `appSession.finish()` → cool-down offer (W4, skippable, H6) → `#/range/result`.
+   - Why: with the plan's order, a learner who closed the tab during the 30 s cool-down lost the whole test. Finding his range "gone" next time is discouraging (`voice-coach` R1).
+   - The session is finished straight after the save, not after the cool-down, because `range.latest()` reads only results from ended sessions; the result must be visible even if he leaves during the cool-down.
+   - "Leaving or reloading before `saving` writes nothing" still holds. Leaving during the cool-down now keeps the result. The mic stays off during the cool-down, and both "Skip to your range" and "See your range" only navigate.
+7. **Voice-model events from the range test** (`saveAttempts` in `src/ui/range-flow.ts`; details and reasons in ADR-0003 D10). Every sustain keeps its attempt row. Note events:
+   - **E15:** a silent attempt (under 0.3 s of voiced frames after the onset, `windowSdCents === null`) gives no note event. It still counts as a miss for the protocol's two-miss stop.
+   - **E16:** at most one event per semitone per test, from the **last voiced attempt** at that note (a retry that succeeds gives one hit; two voiced misses give one miss).
+   - **M-6:** a semitone with any strain-flagged attempt in this test gives no event, hit or miss. Why: a strained hit adds α at the top of the range, which can raise the learned comfortable top and the stretch ceiling, so the strain proxy would push. H5 says it only backs off, and hard rule 5 requires that in code.
+8. **Session end after a committed save:** if `finish()` rejects, the screen retries once with `repo.sessions.end(sid)` directly (the session store has already cleared the id). If that also fails it shows `en.dbError`, turns the mic off and offers no cool-down or result, because `latest()` would not find the saved range (qa N-2). A `finish()` failure no longer tells the learner the save failed.
+9. **Smaller Task 7 interpretations:**
+   - the voice type comes from `voiceTypeFor` (ADR-0003 D6), not `guessVoiceType`;
+   - "too little voice" in the speaking probe is under 0.5 s of voiced frames;
+   - H2 allows a warm-up end up to 1 min in the future (the stored end is the card start plus its measured length); later than that stays locked. H2 is re-checked at Start as well as on mount (qa M-5);
+   - the locked state turns off a handed-over mic and ends its session, since nothing happens there;
+   - each sustain window is segmented twice after it closes (`judgeSustain` and `stableNotes`), as in the range fixtures; never per frame;
+   - `createRun` / `collectFrames` / `Cancelled` / `MicLost` moved to `src/ui/capture.ts`, and `CoolDown` to `src/ui/cool-down.tsx`, to reuse W4 rather than invent a cool-down.
+10. **The optional practice hold at the speaking note was skipped** (`voice-coach` Task 7 Q5). The first scored step is already the easiest note, every note gets a retry, E15 keeps a frozen first try out of the model, and the intro now says "There's nothing to get right here". Revisit it once real sessions exist (follow-up).
+11. **Copy, Task 7.** `voice-coach` rewrote most of the range-test strings and added three. The approved text is in `src/i18n/en.ts` (the `range*` keys). In summary: the lock names the next step ("…then we'll find your range"); the intro drops "sirens" for "gentle slides", says "There's nothing to get right here" and "your voice stays on this device"; the siren lines give the vowel, direction and limit ("only as high as feels easy", "start comfortably high"); the sustain lines say what to listen for and to sing it back on 'oo'; the cool-down line says "that's the singing done" and "helps your voice settle" (not "recover"), and comes before any ease-off line (E13). New keys: `rangeSkipCooldown` "Skip to your range", `rangeSeeRange`, `rangeSustainAgain`, `rangeSustainLower`, `rangeBreathe`. The cool-down offer buttons sit inside the card at normal width (E14, Task 7).
+12. **Copy, Task 8.** `voice-coach` edited the result and Home strings; the approved text is in `src/i18n/en.ts`, built by `src/ui/range-wording.ts`. In summary:
+   - the voice-type lines speak about where his comfortable notes fit ("…fit a baritone voice best"), not how his voice sounds (E1, E2);
+   - "The notes you reached: {a} to {b}." replaces "You reached from…" (E3);
+   - one-note ranges read "around {a}", never "C3 to C3" (E4);
+   - `rangeNeedMore` leads with the win (E6); "Check my range again" replaces "Redo the range test" (E12).
+13. **Silent result shows no strip** (E8; `full === null`). Heading "Find your range", `rangeNoneYet` ("…That's common, and it's no problem…"), H7, and "Check my range again" as the primary action. No keyboard strip, no voice-type line, no snapshot line. This replaces the Task 8 e2e "thin data" case (`rangeNeedMore` + `voiceNone` + a strip with no bands): an empty keyboard under "Your range today" reads as a score of zero (§3.4). Home with such a result shows the "Find your range" card (E13).
+14. **A fallback range is labelled "first guess"** (Task 8 E5 and E15; qa I-1). When `comfortableSource === "fallback"` (the full range shrunk by 3 semitones at each end), the result and Home say "A first guess at your comfortable notes: …", `rangeNeedMore` follows, the strip keeps the solid band (it is the range exercises will use) and its legend reads "Comfortable (first guess)". No voice type (ADR-0003 D6).
+15. **Earlier-day wording** (E11). When the result is not from today's local date: "Your latest range", the `homeComfortableLine` wording, and "Your range grows with training. This snapshot is from {date}." (short local date). "Today" would be untrue when Home's "See my range" opens it days later.
+16. **`homeComfortableLine` on Home**, not `rangeComfortableLine`: "Your comfortable notes from your last range check: {a} to {b}." (E10), for the same reason as ruling 15.
+17. **`rangeUsedFor` and H7 added to the result** (beyond the task's copy list; `voice-coach` Task 7 R2 and Task 8 E9). "We'll use this to pick exercises and songs that fit your voice. It's saved only on this device." ("saved only", because opted-in coaching summaries may carry range numbers, §5.3.) The H7 line shows on every result, the silent one included. `rangeUsedFor`, Advanced and the legend are hidden when there is no full range.
+18. **No heat on the result screen** (E14). `RangeResult` passes no `stats` to `KeyboardStrip` and doesn't call `voiceModel.load`. The heat support in `keyboardLayout` and its unit tests stay. This departs from spec §4.1 M8; see ADR-0003 D11. Heat returns in the progress view (M11 / J6, Week 4) with its own legend.
+19. **End reasons are not shown in Advanced** (qa I-2, controller ruling). They aren't stored: `saveCompleted` doesn't receive the protocol's `endedBy`, `range_result` has no column and `latest()` doesn't return it. Only per-attempt params (phase, attempt, strained) are stored. M7 doesn't list end reasons, so this is a plan deviation, not a spec one. Follow-up.
+20. **`learnedComfortable` and `voiceModel.load` are unused by the screens.** The result is "today's snapshot", so it and Home show the test's own comfortable range. When later sessions feed the model, Home switches to the learned range with new wording, reviewed by `voice-coach` (Task 8 Q4).
+
+### Follow-ups
+
+- **r-3: a silent or first-guess re-check hides an earlier good range.** `range.latest()` returns the newest completed test, so one shy re-check makes the range card disappear from Home and the result screen (the earlier rows are kept, and the voice model is untouched because silent attempts give no events). **This must land before anything reads `range.latest()` to fit songs or exercises** (Week 4 exercises, the Week 6 recommender, reference-tone octaves). Options: a `latestWithRange()`, or show the latest measured range with the newer attempt noted (needs a `voice-coach` ruling).
+- **M-4: a silent speaking probe writes 50 to `profile.speaking_midi`** when there was no earlier value, so a made-up value looks measured. `#/range` isn't behind `FirstRunGate` (m-7), which makes it reachable. **Settle it before anything treats `speaking_midi` as measured.** It needs a Task 5 interface change (an optional `SaveRangeInput.speakingMidi`, or a "measured" flag).
+- **M-3: no retry after a failed `saveCompleted`.** Nothing partial is written (one transaction), as in Baseline, but the learner has to redo a 5-minute test. Fold in N-2 and final-review m-3: after `endFailed` the `dbError` copy ("…Reload to try again") doesn't describe a save that worked, a reload won't make the result visible, and both storage-error screens have no Home link.
+- **End reasons:** store `endedBy` per phase (a migration plus `saveCompleted` / `latest()` changes), then show them in Advanced with the `voice-coach` wording "You chose to stop here" / "We eased off here", never "failed" or "strain".
+- **Practice hold:** add the unscored hold at `speakingMidi` if real sessions show the first sustain failing noticeably more often than the second.
+- **Watch: `speakingMidi` clamp 40–60.** 60 (C4) is high for a male speaking voice, so a probe octave error could start the ladder at C4. The two-miss stop keeps it safe. If qa's accuracy runs show probe octave errors, consider 40–57 or an absolute sustain ceiling at 72.
+- **Final-review minors (open):**
+  - m-1: a quick double tap on "That's enough" ends two phases (debounce about 500 ms, or tie each tap to its phase; ask `voice-coach` whether two taps should mean "stop everything");
+  - m-2: "That's enough" during a siren leaves its frame collector subscribed until the window's end (bounded; call `stop()` as the sustain path does);
+  - m-3: folded into M-3 above;
+  - m-4: an engine stop without an error leaves the test on screen with a dead "That's enough";
+  - m-5: the `&fast=1` line in `CLAUDE.md` doesn't list the range-test timings (ruling 2);
+  - m-6: `src/debug/fake-singer.ts` ships in the production bundle (inert; a dynamic import only if it keeps "installed before the first render");
+  - m-7: `#/range` and `#/range/result` aren't behind `FirstRunGate`;
+  - m-8: the banned-word test misses hyphenated forms ("tone-deaf");
+  - m-9: coverage gaps: reload with seeded `note_stats`, octave-low answers through the screen, an e2e tenor run, the m-1 debounce, Skip warm-up on `#/warmup/range`.
+- **Task 8 minors (open):** r-2, no one-note form for "The notes you reached" (Advanced only); r-4, strip labels are small at 360 px; only the full-range ends are labelled on the strip, not the comfortable ends; heat opacity (unmeasured keys look stronger, no legend) is redesigned with heat in the progress view; `rangeStripLabel` could describe the ranges for screen readers (optional).
+- **Task 6 minors (open, test and debug only):** the `rest` assertion in `tests/e2e/fake-singer.spec.ts` can't fail (cue a long sustain before `rest`); nothing tests replacing a cue in progress or stop-then-start; a cue made while a start is in flight is accepted before the worklet is connected (moot today: RangeTest cues only after the engine runs).
+- **Evidence at the branch head (final review I-1):** the full suite, the accuracy matrix and the latency gate must be run at the head and quoted in the PR before the Week-3 exit criteria "J2 works end to end" and "Week 1 and Week 2 gates still pass" are ticked.
+- **DB-worker latency spike:** see ADR-0002 Evidence, "DB-worker latency spike, Week 3C".
