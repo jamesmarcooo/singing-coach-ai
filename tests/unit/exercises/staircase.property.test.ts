@@ -89,4 +89,24 @@ describe("createStaircase invariants (seeded)", () => {
       expect(median).toBeLessThan(Math.min(400, T * 2.5));
     }
   });
+
+  it("progress starts at 0, never goes back, and is 1 exactly when done", () => {
+    for (let seed = 1; seed <= SEEDS; seed++) {
+      const gen = mulberry32(seed);
+      const pCorrect = gen();
+      const s = createStaircase({ rootMidi: 50, rng: mulberry32(seed * 104729) });
+      expect(s.progress).toBe(0);
+      let last = 0;
+      while (!s.done) {
+        expect(s.progress).toBeLessThan(1);
+        const trial = s.next();
+        s.answer(gen() < pCorrect ? trial.higherFirst : !trial.higherFirst);
+        expect(s.progress).toBeGreaterThanOrEqual(last);
+        expect(s.progress).toBeLessThanOrEqual(1);
+        expect(s.progress).toBeCloseTo(Math.max(s.trials / 30, s.reversals.length / 8), 12);
+        last = s.progress;
+      }
+      expect(s.progress).toBe(1);
+    }
+  });
 });

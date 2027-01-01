@@ -459,14 +459,14 @@
   - `warmupTitle` "Warm-up"; `warmupSkip` "Skip warm-up"; `warmupSkipConfirm` "Voices like a warm-up. Skip anyway?"
   - `warmupNext` "Next"; `warmupSkipOne` "Skip this one"; `warmupDone` "Nice: your voice is warmed up."
 
-- [ ] **Step 1: Write the failing tests.**
+- [x] **Step 1: Write the failing tests.**
   - Unit: `warmups.json` validates against `WarmupDef`; durations sum to 165 s; W3 is optional.
   - E2E (debug `?debug=1&fast=1` shortens every card to 1 s):
     - `completing warm-up records it`: start the session → finish all cards → `sessions.lastWarmupDoneAt()` is not null; 3 or 4 attempts are recorded; the next route is `#/baseline`.
     - `skip asks once`: Skip warm-up → confirm text visible → "Skip anyway" → `#/baseline`, with no warm-up recorded.
     - `voiced time accumulates`: with `tone-224hz.wav`, after the W1 card, `session.voiced_seconds` > 0.5.
-- [ ] **Step 2: Run the tests.** Expected: FAIL. **Step 3: Implement.** **Step 4: Run the tests.** Expected: PASS.
-- [ ] **Step 5: Voice-coach review** (copy, durations, order). **Step 6: Commit.** `git commit -m "Add warm-up flow with session lifecycle and voiced-time tracking"`
+- [x] **Step 2: Run the tests.** Expected: FAIL. **Step 3: Implement.** **Step 4: Run the tests.** Expected: PASS.
+- [x] **Step 5: Voice-coach review** (copy, durations, order). **Step 6: Commit.** `git commit -m "Add warm-up flow with session lifecycle and voiced-time tracking"`
 
 ---
 
@@ -516,16 +516,16 @@
   - `thresholdMore` "Telling close notes apart takes practice for everyone. We'll train it together."
   - `advanced` "Advanced"; `coolDown` "Cool down (30 s)"; `goToPractice` "Go to practice"
 
-- [ ] **Step 1: Write the failing unit tests** for `discriminationWords` at 25, 26, 50, 51, 100, 101 and for the `matchSummary` variants at 0, 1, 2, 3, 4 and 5 (the text comes from `en`).
-- [ ] **Step 2: Write the failing e2e tests** (`?debug=1&fast=1&seed=1`, where fast shortens the listening windows to 1.5 s and the hum capture to 1.5 s):
+- [x] **Step 1: Write the failing unit tests** for `discriminationWords` at 25, 26, 50, 51, 100, 101 and for the `matchSummary` variants at 0, 1, 2, 3, 4 and 5 (the text comes from `en`).
+- [x] **Step 2: Write the failing e2e tests** (`?debug=1&fast=1&seed=1`, where fast shortens the listening windows to 1.5 s and the hum capture to 1.5 s):
   - `baseline with a constant A3 voice` (`tone-224hz.wav`):
     - hum capture → root 57 → targets 57, 59, 54, 61, 56 → exactly 1 hit (only 57 is within ±100 cents of 224 Hz once folded) → result shows `matchSummary(1, 5)`;
     - clicking "First was higher" throughout ends the staircase in ≤ 30 trials;
     - a baseline row exists with `matchHitRate` 0.2, and `firstRunDoneAt` is set.
   - `silence during matching moves on` (`silence.wav`, Review Focus 2): the hum capture falls back to MIDI 50 after two retries; all 5 tones are misses; the flow reaches the result with `matchSummary(0, 5)`.
-- [ ] **Step 3: Run the tests.** Expected: FAIL. **Step 4: Implement.** **Step 5: Run the tests.** Expected: PASS.
-- [ ] **Step 6: Voice-coach review** of the whole baseline and result copy. Apply its edits.
-- [ ] **Step 7: Commit.** `git commit -m "Add pitch-match baseline, listening staircase and result screen"`
+- [x] **Step 3: Run the tests.** Expected: FAIL. **Step 4: Implement.** **Step 5: Run the tests.** Expected: PASS.
+- [x] **Step 6: Voice-coach review** of the whole baseline and result copy. Apply its edits.
+- [x] **Step 7: Commit.** `git commit -m "Add pitch-match baseline, listening staircase and result screen"`
 
 ---
 
@@ -539,24 +539,59 @@
 **Interfaces:**
 - Consumes: everything above.
 
-- [ ] **Step 1: Write the failing e2e tests** (`?debug=1&fast=1&seed=1`, `tone-224hz.wav`):
+- [x] **Step 1: Write the failing e2e tests** (`?debug=1&fast=1&seed=1`, `tone-224hz.wav`):
   - `first run end to end`: `/` → Welcome → Let's start → Mic check (pass) → Warm-up (complete) → Baseline → Result → Go to practice → LivePitch. Reloading `/` lands on Home (not Welcome). The DB has exactly 1 session, ended, with `warmup_done = 1`.
   - `reload mid-baseline restarts cleanly` (Review Focus 1): reload during pitch-match tone 3 → `/` goes to Welcome again (`firstRunDoneAt` unset) and no completed baseline exists. Completing the run afterwards works.
-- [ ] **Step 2: Run the tests.** Expected: FAIL only where wiring is missing; fix the wiring.
-- [ ] **Step 3: Run the full suite.**
+- [x] **Step 2: Run the tests.** Expected: FAIL only where wiring is missing; fix the wiring.
+- [x] **Step 3: Run the full suite.**
   - `npm run lint && npm run typecheck && npx prettier --check . && npm test && npm run test:e2e` all pass.
   - The Week 1 accuracy and latency gates still pass.
-- [ ] **Step 4: Voice-coach journey review.** Dispatch `voice-coach` to read `en.ts` and walk the J1 screens in order (from the e2e screenshots, `page.screenshot` at each step saved under `test-results/j1/`). It checks the emotional arc: early wins, no judgement, short steps. Apply its edits.
-- [ ] **Step 5: Docs.**
+- [x] **Step 4: Voice-coach journey review.** Dispatch `voice-coach` to read `en.ts` and walk the J1 screens in order (from the e2e screenshots, `page.screenshot` at each step saved under `test-results/j1/`). It checks the emotional arc: early wins, no judgement, short steps. Apply its edits.
+- [x] **Step 5: Docs.**
   - `README.md` "Use it": the first run, Free practice, Settings → backup.
   - `CLAUDE.md` Commands: the debug flags.
-- [ ] **Step 6: Commit.** `git commit -m "Wire the first-run journey end to end and update docs"`
+- [x] **Step 6: Commit.** `git commit -m "Wire the first-run journey end to end and update docs"`
 
 ---
 
+## Execution notes (Tasks 8–10)
+
+Where these notes and the task text above disagree, the notes record what was decided during execution.
+
+### Rulings
+
+1. **Card completion.** A warm-up card counts as completed when its countdown runs out (which enables Next). "Skip this one" advances without completing. `markWarmupDone` requires W1, W2 and W4 completed. Why: makes H2 meaningful. Cost if wrong: small UX change.
+2. **Session store.** `useSession` state (session id, voiced-time counter) is a module-level store in `src/ui/session.ts`, so Warmup and Baseline share one session. Why: two routes need one session. Week 3 practice sessions should reuse it. Cost if wrong: low.
+3. **Engine hand-over.** The engine stays running from warm-up into baseline. A screen that finds it stopped shows a Start button that starts it with the saved settings (I3). Why: mic and autoplay need a user gesture. Cost if wrong: low.
+4. **Result-screen cool-down (H6).** A W4 card with no recording and no attempt row; the session has already ended. Why: the plan records nothing for it. Cost if wrong: low.
+5. **`latency.spec.ts` is exempt from the `skipFirstRun` rule.** Why: keeps the gate conditions unchanged. Cost if wrong: trivial. `smoke.spec.ts` also opens `/` without `skipFirstRun`; it checks only the app header, so it is exempt too.
+6. **Baseline save order.** `baselines.save`, then `appSession.finish()` (`sessions.end` and flush), then `firstRunDoneAt`, then the result. Why: keeps the plan's order. Cost if wrong: low.
+7. **Baseline is the terminal owner.** Leaving mid-flow stops the engine and finishes the session (no baseline row, so it never counts). The engine is also stopped after the save. Why: no mic left on. Cost if wrong: low.
+8. **A tone returning `muted: false` is treated as mic loss.** Why: never score on a foreign clock. Cost if wrong: low.
+9. **No E1 attempt row.** The staircase result is stored only in the baseline row. Why: the plan lists no row. Cost if wrong: Week 3 may want one.
+10. **Fast mode shortens only the listening window and hum capture (to 1.5 s).** Tones are unchanged. Why: plan text. Cost if wrong: slower e2e.
+11. **Baseline readout shows neutral "Hearing you…" text, with no zone words or colour.** This deliberately departs from Task 9 Flow 2 ("zone colours as in LivePitch"), on the authority of `voice-coach`, which owns spec §3. Why: a screening must not coach or inflate the week-0 baseline. Cost if wrong: small UI change back.
+12. **`voice-coach` journey asks.** Done now: `pairIntro`, listening progress, "N of 4" on warm-up cards, "Go to practice" above the cool-down. Deferred: the target lane in the singer's octave (it changes the Week 1 PitchLine/LivePitch layout, so it needs its own task) and a link to the result from Home (`voice-coach` said later). Cost if wrong: until the lane is fixed, an octave-off hum can read "Right on!" in practice while its line sits off the band.
+
+### Parked for the owner
+
+- `README.md` line 3 says "tone deaf" in the project description. Left as is: it is developer-facing text quoting the learner's belief (as `CLAUDE.md` does), not learner UI copy.
+
+### Follow-ups for Week 3
+
+- **Practice sessions (H4).** Free practice (LivePitch) opens no session, so H4 misses its voiced time. The mic is also on during the listening game, so talking there counts as voiced time (preferred fix: stop the engine before `pairIntro`).
+- **Open sessions.** State which stats count sessions with no `ended_at`. Suggested: only ended sessions count for progress; all voiced seconds count for H4.
+- **H2 timestamp.** `lastWarmupDoneAt()` returns the session's start, not the end of the warm-up. Use the latest W-card `started_at + duration_ms` from a session with `warmup_done = 1`.
+- **Lane tolerance and octave.** `PitchLine` draws ±50 cents in one octave; the baseline scores ±100 cents in any octave. Add a `tolCents` prop and handle octave folding with Ruling 12's deferred lane ask.
+- **Baseline data.** "Try again" after a mic loss can leave more than 5 P1 attempts in one session, so don't assume exactly 5. Define which baseline is "week 0": "Redo the welcome steps" adds rows, and if `settings.set` fails after `baselines.save`, the first run repeats.
+- **Fallback mic.** The `fellBack` notice is not shown in Warmup, LivePitch or Baseline, so the saved noise floor may apply to a different mic (the −60 dBFS cap bounds the harm). Show the notice and suggest the mic check.
+- **Domain imports UI copy.** `src/domain/exercises/` imports `src/ui/i18n/en`. Move `en.ts` to a neutral module before the coaching work.
+- **Latency margin.** Solo p95 is 27.98 ms against the 30 ms gate (about 2 ms spare; max 30.88 ms in 2 of 5 runs). Follow ADR-0002 Evidence: log per-trial timings if p95 stays at 27.98 ms or above.
+- **Before H2/H4 rely on them.** Retry a failed `begin()` in Warmup; don't show `warmupDone` when `markWarmupDone` fails; add an upper bound to the voiced-time e2e.
+
 ## Week-2 exit criteria (spec §13)
 
-- [ ] J1 works end to end on `localhost`, with copy approved by `voice-coach` (Task 10).
-- [ ] Baseline stored; export/import round-trips; DB migrations v1 with contract tests (Tasks 1, 2, 4, 9).
-- [ ] The Week 1 gates (accuracy, latency) still pass.
+- [x] J1 works end to end on `localhost`, with copy approved by `voice-coach` (Task 10).
+- [x] Baseline stored; export/import round-trips; DB migrations v1 with contract tests (Tasks 1, 2, 4, 9).
+- [x] The Week 1 gates (accuracy, latency) still pass.
 - [ ] **Owner check:** do the first run on your own laptop with your voice, and tell us how the result screen felt.

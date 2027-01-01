@@ -38,6 +38,11 @@ export type NewAttempt = {
   stabilitySdCents?: number;
   params?: Record<string, unknown>;
 };
+/**
+ * One scored target note. `startMs` and `onsetMs` are ms from the start of the attempt's first
+ * reference tone (for the baseline's P1: the listening window opens when the 1000 ms tone ends, so
+ * startMs ≈ 1000); `durMs` is the scored window's length.
+ */
 export type NewNoteEvent = {
   targetMidi: number;
   startMs: number;

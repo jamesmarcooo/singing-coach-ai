@@ -54,7 +54,7 @@ test("engine emits voiced A3 frames from the mic", async ({ page }) => {
 });
 
 test("engine stops cleanly and starts again", async ({ page }) => {
-  await page.goto("/?debug=1");
+  await skipFirstRun(page);
 
   const result = await page.evaluate(async () => {
     const engine = window.__scai!.engine;
@@ -90,7 +90,7 @@ test("engine stops cleanly and starts again", async ({ page }) => {
 });
 
 test("stop during start, then start again: the last call wins", async ({ page }) => {
-  await page.goto("/?debug=1");
+  await skipFirstRun(page);
 
   const result = await page.evaluate(async () => {
     const engine = window.__scai!.engine;

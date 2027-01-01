@@ -8,6 +8,9 @@ import { en } from "../i18n/en";
 import { FrameRing, frameRingCapacity } from "../pitch-line/frame-ring";
 import { HISTORY_SEC, PitchLine } from "../pitch-line/PitchLine";
 import { readoutView, type LastVoiced } from "../pitch-line/readout";
+import { ZONE_STYLE } from "../pitch-line/zone-style";
+import { useRepo } from "../RepoProvider";
+import { readSavedMic, startEngineWithSavedMic, type SavedMic } from "../start-engine";
 
 const DEFAULT_TARGET = 57; // A3
 const TARGET_MIN = 40;
@@ -15,14 +18,6 @@ const TARGET_MAX = 76;
 const TOLERANCE_CENTS = 50;
 /** Sizes the frame ring until the engine reports its real rate (resized on every start). */
 const ASSUMED_SAMPLE_RATE = 48000;
-
-/** Zone colours (§3.4): green, amber with an arrow, soft blue. Never red. */
-const ZONE_STYLE: Record<FeedbackZone, { color: string; arrow: string }> = {
-  on: { color: "var(--zone-on)", arrow: "" },
-  "close-high": { color: "var(--zone-close)", arrow: en.arrowDown },
-  "close-low": { color: "var(--zone-close)", arrow: en.arrowUp },
-  far: { color: "var(--zone-far)", arrow: "" },
-};
 
 const MIC_MESSAGE: Record<MicErrorKind, string> = {
   denied: en.micDenied,
@@ -38,6 +33,7 @@ const sameReading = (a: Reading, b: Reading) =>
   (a !== null && b !== null && a.note === b.note && a.zone === b.zone && a.dimmed === b.dimmed);
 
 export function LivePitch({ engine = audioEngine }: { engine?: AudioEngine }) {
+  const repo = useRepo();
   const [ring] = useState(() => new FrameRing(frameRingCapacity(ASSUMED_SAMPLE_RATE, HISTORY_SEC)));
   const [status, setStatus] = useState<Status>("idle");
   const [error, setError] = useState<MicErrorKind | null>(null);
@@ -47,6 +43,21 @@ export function LivePitch({ engine = audioEngine }: { engine?: AudioEngine }) {
   const lastVoiced = useRef<LastVoiced | null>(null);
   /** performance.now() when the last frame arrived (ADR-0002 F-2 staleness rule). */
   const lastFrameAt = useRef(0);
+  /** The mic check's saved choices, read on mount so Start opens the mic inside the click. */
+  const saved = useRef<SavedMic | null>(null);
+  const [savedRead, setSavedRead] = useState(false);
+
+  useEffect(() => {
+    let live = true;
+    void readSavedMic(repo.settings).then((s) => {
+      if (!live) return;
+      saved.current = s;
+      setSavedRead(true);
+    });
+    return () => {
+      live = false;
+    };
+  }, [repo]);
 
   useEffect(
     () =>
@@ -120,7 +131,7 @@ export function LivePitch({ engine = audioEngine }: { engine?: AudioEngine }) {
     setStatus("starting");
     startedHere.current = true;
     try {
-      await engine.start();
+      await startEngineWithSavedMic(engine, saved.current ?? {});
       setStatus("running");
     } catch (err) {
       // A Stop press overtook this start; stop() owns the state from here.
@@ -195,7 +206,7 @@ export function LivePitch({ engine = audioEngine }: { engine?: AudioEngine }) {
 
       <button
         type="button"
-        disabled={status === "stopping"}
+        disabled={status === "stopping" || (!active && !savedRead)}
         onClick={() => void (active ? stop() : start())}
       >
         {active ? en.stop : en.start}

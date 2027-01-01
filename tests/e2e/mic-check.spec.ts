@@ -32,6 +32,7 @@ async function toQuietStep(page: Page) {
 
 test("quiet room passes", async ({ page }) => {
   await page.goto("/?debug=1#/mic-check");
+  await page.waitForFunction(() => window.__scai?.repo);
   await expect(page.getByRole("heading", { name: en.micCheckTitle })).toBeVisible();
   await expect(page.getByText(en.micCheckIntro)).toBeVisible();
   await startButton(page).click();
@@ -50,7 +51,7 @@ test("quiet room passes", async ({ page }) => {
   await expect(page.getByText(en.micCheckNoisy)).toHaveCount(0);
   await expect(page.getByText(en.micCheckHeadphones)).toBeVisible();
 
-  const floor = await page.evaluate(() => window.__scai!.settings.get("noiseFloorDb"));
+  const floor = await page.evaluate(() => window.__scai!.repo!.settings.get("noiseFloorDb"));
   test.info().annotations.push({ type: "floor", description: String(floor) });
   expect(floor).toBeDefined();
   expect(floor!).toBeLessThanOrEqual(-100);
@@ -69,6 +70,7 @@ test("noisy room warns but continues", async ({ baseURL }) => {
     const context = await browser.newContext({ baseURL, permissions: ["microphone"] });
     const page = await context.newPage();
     await page.goto("/?debug=1#/mic-check");
+    await page.waitForFunction(() => window.__scai?.repo);
     await startButton(page).click();
     await toQuietStep(page);
 
@@ -76,7 +78,7 @@ test("noisy room warns but continues", async ({ baseURL }) => {
     await expect(page.getByText(en.micCheckGood)).toHaveCount(0);
     await expect(continueButton(page)).toBeEnabled();
 
-    const floor = await page.evaluate(() => window.__scai!.settings.get("noiseFloorDb"));
+    const floor = await page.evaluate(() => window.__scai!.repo!.settings.get("noiseFloorDb"));
     expect(floor!).toBeGreaterThan(-45);
 
     // The raw floor is saved, but the engine applies at most −60 dBFS (gate ≤ −48 dBFS): the same
@@ -121,6 +123,7 @@ test("noisy room warns but continues", async ({ baseURL }) => {
 
 test("mic loss during check shows guidance", async ({ page }) => {
   await page.goto("/?debug=1#/mic-check");
+  await page.waitForFunction(() => window.__scai?.repo);
   await startButton(page).click();
   await expect(page.getByText(en.micCheckLevel)).toBeVisible({ timeout: 3000 });
   await expect.poll(() => page.evaluate(() => window.__scai!.engine.running)).toBe(true);
@@ -147,13 +150,16 @@ test("mic loss during check shows guidance", async ({ page }) => {
 
 test("mic loss during the quiet step shows guidance", async ({ page }) => {
   await page.goto("/?debug=1#/mic-check");
+  await page.waitForFunction(() => window.__scai?.repo);
   await startButton(page).click();
   await toQuietStep(page);
   await page.evaluate(() => window.__scai!.engine.context!.close());
   await expect(page.getByText(en.micUnknown)).toBeVisible({ timeout: 2000 });
   await expect(page.getByRole("button", { name: en.tryAgain })).toBeEnabled();
   await expect(page.getByText(en.micCheckGood)).toHaveCount(0);
-  expect(await page.evaluate(() => window.__scai!.settings.get("noiseFloorDb"))).toBeUndefined();
+  expect(
+    await page.evaluate(() => window.__scai!.repo!.settings.get("noiseFloorDb")),
+  ).toBeUndefined();
 });
 
 test("denied shows guidance", async ({ page }) => {
@@ -170,6 +176,7 @@ test("denied shows guidance", async ({ page }) => {
 
 test("device choice is saved and used next time", async ({ page }) => {
   await page.goto("/?debug=1#/mic-check");
+  await page.waitForFunction(() => window.__scai?.repo);
   await startButton(page).click();
   const select = page.getByLabel(en.micDeviceLabel);
   await expect(select).toBeVisible({ timeout: 3000 });
@@ -185,7 +192,7 @@ test("device choice is saved and used next time", async ({ page }) => {
   await select.selectOption(other);
 
   await expect
-    .poll(() => page.evaluate(() => window.__scai!.settings.get("micDeviceId")))
+    .poll(() => page.evaluate(() => window.__scai!.repo!.settings.get("micDeviceId")))
     .toBe(other);
   await expect.poll(() => page.evaluate(() => window.__scai!.engine.running)).toBe(true);
   const used = await page.evaluate(
@@ -212,6 +219,7 @@ test("device choice is saved and used next time", async ({ page }) => {
 
 test("a mic loss after the result keeps the result and Continue", async ({ page }) => {
   await page.goto("/?debug=1#/mic-check");
+  await page.waitForFunction(() => window.__scai?.repo);
   await startButton(page).click();
   await toQuietStep(page);
   await expect(page.getByText(en.micCheckGood)).toBeVisible({ timeout: CHECK_TIMEOUT });
@@ -240,8 +248,9 @@ test("Start opens the mic inside the click", async ({ page }) => {
     window.addEventListener("click", () => w.__gumAtClickEnd.push(w.__gum));
   });
   await page.goto("/?debug=1#/mic-check");
+  await page.waitForFunction(() => window.__scai?.repo);
   await page.evaluate(async () => {
-    const settings = window.__scai!.settings;
+    const settings = window.__scai!.repo!.settings;
     await settings.set("micDeviceId", "some-saved-id");
     // A slow store, like the worker-backed Repo: reading it must not delay opening the mic.
     const get = settings.get.bind(settings);
@@ -261,6 +270,7 @@ test("Start opens the mic inside the click", async ({ page }) => {
 
 test("a device that fails to open is not saved", async ({ page }) => {
   await page.goto("/?debug=1#/mic-check");
+  await page.waitForFunction(() => window.__scai?.repo);
   await startButton(page).click();
   const select = page.getByLabel(en.micDeviceLabel);
   await expect(select).toBeVisible({ timeout: 3000 });
@@ -283,5 +293,7 @@ test("a device that fails to open is not saved", async ({ page }) => {
   await select.selectOption(other);
 
   await expect(page.getByText(en.micUnknown)).toBeVisible({ timeout: 3000 });
-  expect(await page.evaluate(() => window.__scai!.settings.get("micDeviceId"))).toBeUndefined();
+  expect(
+    await page.evaluate(() => window.__scai!.repo!.settings.get("micDeviceId")),
+  ).toBeUndefined();
 });

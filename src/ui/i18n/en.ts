@@ -5,7 +5,8 @@ export const en = {
   appTitle: "Singing Coach",
   start: "Start",
   stop: "Stop",
-  prompt: 'Press Start, then hum or sing a relaxed "ah" somewhere comfortable.',
+  prompt:
+    'Press Start, then hum or sing a relaxed "ah". Slide gently up or down until it says "Right on!"',
   zone: {
     on: "Right on!",
     "close-high": "A little high, come down slightly",
@@ -50,10 +51,34 @@ export const en = {
   continue: "Continue",
   tryAgain: "Try again",
   warmupTitle: "Warm-up",
+  /** Shown under warmupTitle, above the first card. */
+  warmupIntro:
+    "About 3 minutes of easy sounds to wake up your voice. Keep it quiet and comfortable. Nothing here is scored: the line just shows what your voice is doing.",
+  /** Each card: the part before the first ": " is shown as its title, the rest as the instruction. */
+  warmups: {
+    W1: "Lip trills: Let your lips flutter as you blow ('brrr') and slide gently up and down, staying in the easy middle of your voice. If your lips won't flutter, a buzzy 'vvv' works just as well.",
+    W2: "Humming glides: With your lips closed, hum 'mm' up three notes and back down, like do-mi-sol-mi-do. Start on any comfortable note.",
+    W3: "Straw slides (optional): Hum through a straw and slide gently up and down. No straw? Skip this one.",
+    W4: "Yawn-sigh: Begin a lazy yawn, then let a soft 'haaa' float down from a comfortable high note to a low one. Repeat a few times.",
+  },
+  /** Card header: where this card sits in the warm-up (wording from voice-coach). */
+  warmupCardOf: (i: number, n: number) => `${i} of ${n}`,
+  warmupSkip: "Skip warm-up",
+  /** H1: asked once when the learner skips the warm-up. */
+  warmupSkipConfirm: "Voices like a warm-up. Skip anyway?",
+  /** Buttons answering warmupSkipConfirm. */
+  warmupSkipAnyway: "Skip anyway",
+  warmupKeepGoing: "Keep warming up",
+  warmupNext: "Next",
+  warmupSkipOne: "Skip this one",
+  warmupDone:
+    "Nice work. Your voice is warmed up and ready. Next: two short listening and singing games.",
+  /** The card's countdown, as minutes:seconds. */
+  warmupTimeLeft: (sec: number) => `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, "0")}`,
   welcomeTitle: "Let's find your voice",
   /** `*word*` marks emphasis. */
   welcomeBody:
-    "We'll find *your* notes, not judge them. This takes about 6 minutes: a quick mic check, a gentle warm-up, then a few short listening and singing games.",
+    "We'll find *your* notes, not judge them. This takes about 6 minutes: a quick mic check, a gentle warm-up, then two short listening and singing games.",
   letsStart: "Let's start",
   homeFreePractice: "Free practice",
   homeSettings: "Settings",
@@ -79,6 +104,61 @@ export const en = {
   backToHome: "Back to home",
   baselineTitle: "Listen and sing",
   baselineResultTitle: "Your starting point",
+  /** Ready step, above baselineHum: frames the games before Start (developer to render). */
+  baselineIntro:
+    "Two short games: I play a note and you sing it back, then you tell me which of two notes is higher. It isn't a test. It just shows us where you're starting.",
+  baselineHum: "First, hum any comfortable note, nice and easy, for about 3 seconds.",
+  baselineHumAgain: "Let's try that once more: a relaxed, steady hum on any note.",
+  baselineListen: "Listen to this note…",
+  baselineYourTurn:
+    "Your turn: hum or sing it back. It's fine to slide around until it feels like the same note.",
+  /** "Your turn" readout while a voice is heard (neutral: no zone words in the baseline). */
+  baselineHearing: "Hearing you…",
+  /** Progress through the pitch-match tones. */
+  baselineNoteOf: (i: number, n: number) => `Note ${i} of ${n}`,
+  /** Shown once, above pairPrompt, before the first pair plays (developer to render). */
+  pairIntro:
+    "Second game: you'll hear two notes, one after the other. Tap the one that sounded higher. Some pairs are very close on purpose, so guessing is part of it.",
+  /** Aria-label for the neutral progress bar of the listening game (developer to render). */
+  pairProgressLabel: "Listening game progress",
+  pairPrompt: "Which note was higher? If you're not sure, go with your first feeling.",
+  pairFirst: "First was higher",
+  pairSecond: "Second was higher",
+  resultHeadline: "Here's where you're starting",
+  matchSummary: (h: number, n: number) =>
+    h === 0
+      ? `You went through all ${n} notes. None landed on target yet, and that's normal at the very start.`
+      : h === n
+        ? `You matched all ${n} notes.`
+        : `You matched ${h} of ${n} notes.`,
+  /** Follows matchSummary, by hits: 0–1, 2–3, 4–5. */
+  matchEncourage: {
+    low: "Matching notes is a skill you learn, not a gift you're born with. We'll build it step by step, starting with sliding into each note until it clicks.",
+    mid: "Good start: your voice is already finding notes. Sliding gently into each one will help you catch more.",
+    high: "Your ear and voice are already working together. Next, we'll help those notes land sooner.",
+  },
+  thresholdQuarter:
+    "You can hear pitch differences as small as a quarter of the gap between two neighbouring piano keys. That's the hard part, and you have it.",
+  thresholdHalf:
+    "You can hear pitch differences as small as half the gap between two neighbouring piano keys. That's the hard part, and you have it.",
+  thresholdStep:
+    "You can hear the difference between two neighbouring piano keys. That's the building block of every melody, and it sharpens quickly with practice.",
+  thresholdMore:
+    "You finished both games, so now we know exactly where to start. Notes that sit very close together are the trickiest to tell apart, and ears sharpen with practice.",
+  advanced: "Advanced details",
+  /** Advanced only: the listening-check threshold, in cents. */
+  advancedThreshold: (cents: number) =>
+    `Smallest difference you heard: ${cents} cents (neighbouring piano keys are 100 cents apart)`,
+  /** Advanced only: the mean distance from the target over the notes you sang; null if none. */
+  advancedMeanCents: (cents: number | null) =>
+    cents === null
+      ? "Average distance from the notes: not measured this time"
+      : `Average distance from the notes: ${cents} cents`,
+  coolDown: "Cool down (30 seconds)",
+  coolDownDone: "Nice and easy. Your voice is ready to rest.",
+  goToPractice: "Go to practice",
+  /** The result screen opened before any baseline was saved. */
+  resultNone: "Your starting point shows up here once you've done the listening and singing games.",
   dbSpike: {
     title: "Storage spike",
     crossOriginIsolated: (value: boolean) => `crossOriginIsolated: ${String(value)}`,
