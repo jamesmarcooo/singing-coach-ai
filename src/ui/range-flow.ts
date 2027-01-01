@@ -14,7 +14,8 @@ export type RangeFlowState =
   | { step: "locked" }
   | { step: "intro" }
   | { step: "speak" }
-  | { step: "siren"; index: 0 | 1 | 2 | 3 }
+  /** `breathe`: the breath before the siren's window opens (voice-coach E12). */
+  | { step: "siren"; index: 0 | 1 | 2 | 3; breathe: boolean }
   /** `stage`: the reference tone is playing ("listen"), or the window to hold is open ("hold"). */
   | { step: "sustain"; protocol: SustainStep; stage: "listen" | "hold" }
   | { step: "cooldown" }
@@ -42,6 +43,8 @@ export function initialRangeState(lastWarmupEndIso: string | null, nowIso: strin
 
 export type RangeTimings = {
   speakSec: number;
+  /** A breath before each siren: its card shows with "Take a breath…" (voice-coach E12). */
+  sirenLeadSec: number;
   sirenSec: number;
   /** The window to hold each sustain. */
   windowSec: number;
@@ -49,12 +52,24 @@ export type RangeTimings = {
   toneMs: number;
 };
 
-const TIMINGS: RangeTimings = { speakSec: 5, sirenSec: 6, windowSec: 3.5, toneMs: 1000 };
+const TIMINGS: RangeTimings = {
+  speakSec: 5,
+  sirenLeadSec: 1.5,
+  sirenSec: 6,
+  windowSec: 3.5,
+  toneMs: 1000,
+};
 /**
  * `?debug=1&fast=1` (e2e): shorter captures. The tone keeps its length and the window still has
  * room for the 1.5 s hold after the onset; a siren keeps its 0.5 s holds at each end.
  */
-const FAST_TIMINGS: RangeTimings = { speakSec: 2, sirenSec: 3, windowSec: 2.5, toneMs: 1000 };
+const FAST_TIMINGS: RangeTimings = {
+  speakSec: 2,
+  sirenLeadSec: 0.3,
+  sirenSec: 3,
+  windowSec: 2.5,
+  toneMs: 1000,
+};
 
 export function rangeTimings(fast: boolean): RangeTimings {
   return fast ? FAST_TIMINGS : TIMINGS;
@@ -111,10 +126,15 @@ export function easeOffAfter(
   return step.phase === "up" ? "high" : "low";
 }
 
+/** A sustain attempt's row, and the note event it would give the voice model (null if silent). */
+export type SustainRecord = { attempt: NewAttempt; note: NewNoteEvent | null };
+
 /**
- * One sustain attempt as stored: a `kind: "range"` attempt with its one note event, scored 1 for a
- * success and 0 otherwise (silence included). Cents are kept only for a success, so an answer an
- * octave away never shifts the voice model's bias.
+ * One sustain attempt as stored: a `kind: "range"` attempt, scored 1 for a success and 0
+ * otherwise, with a candidate note event for the voice model. A silent attempt (under 0.3 s of
+ * voice after the onset: no window σ) has none, since silence says nothing about the note
+ * (voice-coach E15); its row still counts. Cents are kept only for a success, so an answer an
+ * octave away never shifts the voice model's bias. `saveAttempts` picks which candidates are kept.
  */
 export function sustainRecord(input: {
   sessionId: number;
@@ -125,7 +145,7 @@ export function sustainRecord(input: {
   toneMs: number;
   windowSec: number;
   result: SustainResult;
-}): { attempt: NewAttempt; notes: NewNoteEvent[] } {
+}): SustainRecord {
   const { result } = input;
   const score = result.success ? 1 : 0;
   const cents =
@@ -133,6 +153,7 @@ export function sustainRecord(input: {
       ? (result.stableMidi - result.targetMidi) * 100
       : null;
   const sd = result.success ? result.sdCents : null;
+  const voiced = result.windowSdCents !== null;
   return {
     attempt: {
       sessionId: input.sessionId,
@@ -151,15 +172,33 @@ export function sustainRecord(input: {
         strained: result.strained,
       },
     },
-    notes: [
-      {
-        targetMidi: result.targetMidi,
-        startMs: input.toneMs,
-        durMs: Math.round(input.windowSec * 1000),
-        score,
-        ...(cents !== null ? { meanCents: cents } : {}),
-        ...(sd !== null ? { sdCents: sd } : {}),
-      },
-    ],
+    note: voiced
+      ? {
+          targetMidi: result.targetMidi,
+          startMs: input.toneMs,
+          durMs: Math.round(input.windowSec * 1000),
+          score,
+          ...(cents !== null ? { meanCents: cents } : {}),
+          ...(sd !== null ? { sdCents: sd } : {}),
+        }
+      : null,
   };
+}
+
+/**
+ * The attempts to save: every row, in order, with at most one note event per semitone per test,
+ * on the last voiced attempt at that note (voice-coach E16). The retry is a second chance, not a
+ * second sample, so a hit after a slow start counts once as a hit and two misses once as a miss.
+ */
+export function saveAttempts(
+  records: readonly SustainRecord[],
+): { attempt: NewAttempt; notes: NewNoteEvent[] }[] {
+  const lastVoiced = new Map<number, number>();
+  records.forEach((r, i) => {
+    if (r.note !== null) lastVoiced.set(r.note.targetMidi, i);
+  });
+  return records.map((r, i) => ({
+    attempt: r.attempt,
+    notes: r.note !== null && lastVoiced.get(r.note.targetMidi) === i ? [r.note] : [],
+  }));
 }

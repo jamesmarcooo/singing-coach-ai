@@ -4,7 +4,7 @@ import { audioEngine } from "../../audio/engine-instance";
 import type { Timbre, ToneGenerator } from "../../audio/tone";
 import { toneGenerator } from "../../audio/tone-instance";
 import { MicError, StartCancelledError, type MicErrorKind } from "../../audio/types";
-import type { Level, NewAttempt, NewNoteEvent } from "../../db/repo";
+import type { Level } from "../../db/repo";
 import { isFastMode } from "../../debug";
 import type { SingCue } from "../../debug/fake-singer";
 import type { EngineFrame } from "../../domain/pitch/engine";
@@ -34,8 +34,10 @@ import {
   SIREN_COUNT,
   sirenGoesUp,
   speakingMidiFrom,
+  saveAttempts,
   sustainRecord,
   type RangeFlowState,
+  type SustainRecord,
 } from "../range-flow";
 import { useRepo } from "../RepoProvider";
 import { useSession } from "../session";
@@ -52,6 +54,8 @@ const COLLECT_TAIL_SEC = 0.025;
 const BACKSTOP_SLACK_MS = 1000;
 /** Resolved by "That's enough". */
 const ENOUGH = Symbol("enough");
+/** A wait that ended without "That's enough". */
+const READY = Symbol("ready");
 
 const MIC_MESSAGE: Record<MicErrorKind, string> = {
   denied: en.micDenied,
@@ -71,8 +75,10 @@ type Sung = {
   speakingMidi: number;
   stable: readonly StableNote[];
   sustains: readonly SustainResult[];
-  records: readonly { attempt: NewAttempt; notes: NewNoteEvent[] }[];
+  records: readonly SustainRecord[];
 };
+
+const delay = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 const inWindow = (frames: readonly EngineFrame[], from: number, sec: number) =>
   frames.filter((f) => f.t >= from && f.t <= from + sec);
@@ -80,9 +86,10 @@ const inWindow = (frames: readonly EngineFrame[], from: number, sec: number) =>
 /**
  * M7 guided range test (journey J2, spec §6.2, Week 3 plan Task 7): locked unless a warm-up ended
  * in the last 30 minutes (H2), then a speaking probe, four sirens and stepped held notes that stop
- * on two misses, the strain proxy (H5) or "That's enough" (H3). Then the W4 cool-down is offered
- * (H6), the result is saved in one transaction and the result screen opens. Leaving or reloading
- * before the save writes nothing. Nothing rewards loudness (H9).
+ * on two misses, the strain proxy (H5) or "That's enough" (H3). Then the result is saved in one
+ * transaction and the session ended, the W4 cool-down is offered (H6, skippable) and the result
+ * screen opens. Leaving or reloading before the save writes nothing; leaving during the cool-down
+ * keeps the result. Nothing rewards loudness (H9).
  *
  * Arriving from the range warm-up, the engine and the session are handed over: this screen then
  * owns both, so leaving turns the mic off and ends the session (Week 2 Rulings 3 and 7).
@@ -95,7 +102,7 @@ export function RangeTest({
   tone?: ToneGenerator;
 }) {
   const repo = useRepo();
-  const { sessionId, begin, finish, flush } = useSession();
+  const { sessionId, begin, finish } = useSession();
   const [timings] = useState(() => rangeTimings(isFastMode()));
   const [ring] = useState(() => new FrameRing(frameRingCapacity(ASSUMED_SAMPLE_RATE, HISTORY_SEC)));
   const engineRunning = useEngineRunning(engine);
@@ -117,6 +124,8 @@ export function RangeTest({
   const savingRef = useRef(false);
   /** Resolves the current siren or held note's wait for "That's enough". */
   const enough = useRef<(() => void) | null>(null);
+  /** When the last warm-up ended, as read on mount; Start checks H2 again with it. */
+  const lastWarmupEnd = useRef<string | null>(null);
 
   const failed = state?.step === "error" && state.reason === "db";
 
@@ -133,6 +142,7 @@ export function RangeTest({
         const lastEnd = await repo.sessions.lastWarmupDoneAt();
         const [mic, timbre, profile] = await prefsRead;
         if (!active) return;
+        lastWarmupEnd.current = lastEnd;
         setPrefs({
           mic,
           timbre: timbre ?? "soft",
@@ -214,7 +224,7 @@ export function RangeTest({
     const run = createRun();
     const sid = sessionId;
     const { timbre, profileSpeakingMidi } = prefs;
-    const { speakSec, sirenSec, windowSec, toneMs } = timings;
+    const { speakSec, sirenLeadSec, sirenSec, windowSec, toneMs } = timings;
 
     const contextTime = () => {
       const t = engine.context?.currentTime;
@@ -241,7 +251,20 @@ export function RangeTest({
     async function sirens(stable: StableNote[]): Promise<void> {
       let index = 0;
       while (index < SIREN_COUNT) {
-        setState({ step: "siren", index: index as 0 | 1 | 2 | 3 });
+        const sirenIndex = index as 0 | 1 | 2 | 3;
+        // A breath first (voice-coach E12): the card shows, "That's enough" works as in the siren.
+        setState({ step: "siren", index: sirenIndex, breathe: true });
+        const lead = await run.guard(
+          Promise.race([delay(sirenLeadSec * 1000).then(() => READY), waitForEnough()]),
+        );
+        enough.current = null;
+        if (lead === ENOUGH) {
+          const next = afterEnough(index);
+          if (next === "sustains") return;
+          index = next;
+          continue;
+        }
+        setState({ step: "siren", index: sirenIndex, breathe: false });
         const from = contextTime();
         cue({ kind: "siren", up: sirenGoesUp(index), seconds: sirenSec });
         const capture = collectFrames(engine, run).until(
@@ -266,17 +289,26 @@ export function RangeTest({
 
     async function sustains(speakingMidi: number, stable: StableNote[]) {
       const protocol = createRangeProtocol({ speakingMidi });
-      const records: Sung["records"][number][] = [];
+      const records: SustainRecord[] = [];
       /** The last reference tone, so a tone cut short by "That's enough" ends before the next. */
       let lastTone: Promise<unknown> = Promise.resolve();
       let attemptNo = 0;
       for (;;) {
         const step = protocol.current();
         if (step.phase === "done") break;
-        await run.guard(lastTone);
+        setState({ step: "sustain", protocol: step, stage: "listen" });
+        // A tone cut short by "That's enough" ends before the next plays. The new step is already
+        // on screen and "That's enough" still works meanwhile (qa M-1).
+        const before = await run.guard(Promise.race([lastTone.then(() => READY), waitForEnough()]));
+        enough.current = null;
+        if (before === ENOUGH) {
+          protocol.learnerStop();
+          continue;
+        }
         // Unique per attempt, retries included (full-range support needs distinct runs).
         const runId = `sustain-${attemptNo++}-${step.targetMidi}`;
-        setState({ step: "sustain", protocol: step, stage: "listen" });
+        /** Set by "That's enough": the attempt then stops touching the screen and the singer. */
+        let abandoned = false;
         const startedAt = new Date().toISOString();
         const t0 = performance.now();
         const frames = collectFrames(engine, run);
@@ -286,6 +318,7 @@ export function RangeTest({
           const played = await run.guard(playing);
           // Only a muted tone is on the frames' clock (Week 2 Task 5, PlayedTone).
           if (!played.muted) throw new MicLost();
+          if (abandoned) return null;
           setState({ step: "sustain", protocol: step, stage: "hold" });
           cue({ kind: "sustain", targetMidi: step.targetMidi, seconds: windowSec });
           const windowStart = played.endAt;
@@ -299,8 +332,9 @@ export function RangeTest({
         const got = await run.guard(Promise.race([attempt, waitForEnough()]));
         enough.current = null;
         cue({ kind: "rest" });
-        if (got === ENOUGH) {
+        if (got === ENOUGH || got === null) {
           // The attempt in progress isn't judged or stored.
+          abandoned = true;
           protocol.learnerStop();
           continue;
         }
@@ -333,16 +367,15 @@ export function RangeTest({
 
     void (async () => {
       try {
+        // A fresh run (e.g. after "Try again") starts with no ease-off lines (qa M-2).
+        setEaseOff({ high: false, low: false });
         const speakingMidi = await speak();
         const stable: StableNote[] = [];
         await sirens(stable);
         const { results, records } = await sustains(speakingMidi, stable);
         if (run.cancelled) return;
+        // The save effect takes it from here.
         setSung({ speakingMidi, stable, sustains: results, records });
-        setState({ step: "cooldown" });
-        // The cool-down and the result don't need the mic; the voiced time so far is written.
-        await engine.stop().catch(noop);
-        await flush();
       } catch (err) {
         if (err instanceof Cancelled || run.cancelled) return;
         // Nothing in the singing part writes to storage, so what's left is the mic or the audio
@@ -358,37 +391,50 @@ export function RangeTest({
       enough.current = null;
       cue({ kind: "rest" });
     };
-  }, [engineRunning, started, sessionId, prefs, sung, failed, timings, engine, tone, flush]);
+  }, [engineRunning, started, sessionId, prefs, sung, failed, timings, engine, tone]);
 
-  const save = useCallback(async () => {
+  // Once the singing is over: save, end the session, then offer the cool-down (controller ruling
+  // R1, as BaselineResult offers W4 after its save). From the save on, leaving keeps the result.
+  useEffect(() => {
     if (sung === null || sessionId === null || savingRef.current) return;
     savingRef.current = true;
     const sid = sessionId;
     setState({ step: "saving" });
-    try {
-      const analysis = analyseRange(sung.stable, sung.sustains);
-      await repo.range.saveCompleted({
-        sessionId: sid,
-        analysis,
-        voiceType: voiceTypeFor(analysis),
-        speakingMidi: sung.speakingMidi,
-        attempts: sung.records,
-        nowIso: new Date().toISOString(),
-      });
-      await finish(sid);
-    } catch {
-      setState({ step: "error", reason: "db" });
-      // The mic first, so a hung DB write can't keep it on.
-      engine.stop().catch(noop);
+    void (async () => {
+      // The mic first: nothing after the singing needs it, and a hung write can't keep it on.
+      await engine.stop().catch(noop);
+      try {
+        const analysis = analyseRange(sung.stable, sung.sustains);
+        await repo.range.saveCompleted({
+          sessionId: sid,
+          analysis,
+          voiceType: voiceTypeFor(analysis),
+          speakingMidi: sung.speakingMidi,
+          attempts: saveAttempts(sung.records),
+          nowIso: new Date().toISOString(),
+        });
+      } catch {
+        setState({ step: "error", reason: "db" });
+        await finish(sid).catch(noop);
+        return;
+      }
+      // The range is saved; a failed session end doesn't undo that (qa M-3, in part).
       await finish(sid).catch(noop);
-      return;
-    }
-    await engine.stop().catch(noop);
-    if (window.location.hash === ROUTE) navigate(RESULT_ROUTE);
+      setState((prev) => (prev?.step === "saving" ? { step: "cooldown" } : prev));
+    })();
   }, [sung, sessionId, repo, finish, engine]);
+
+  const toResult = useCallback(() => {
+    if (window.location.hash === ROUTE) navigate(RESULT_ROUTE);
+  }, []);
 
   async function start() {
     setMicError(null);
+    // H2 again: the intro may have been open a while (qa M-5).
+    if (initialRangeState(lastWarmupEnd.current, new Date().toISOString()).step === "locked") {
+      setState({ step: "locked" });
+      return;
+    }
     setStarted(true);
     if (engine.running) {
       setState({ step: "intro" });
@@ -445,6 +491,7 @@ export function RangeTest({
               {sirenGoesUp(state.index) ? "↑" : "↓"}
             </p>
             <p>{sirenGoesUp(state.index) ? en.rangeSirenUp : en.rangeSirenDown}</p>
+            {state.breathe && <p data-testid="breathe">{en.rangeBreathe}</p>}
           </>
         )}
         {state.step === "sustain" && (
@@ -454,7 +501,14 @@ export function RangeTest({
             data-target={state.protocol.targetMidi}
           >
             {easeOff.high && state.protocol.phase === "down" && <p>{en.rangeEaseOff}</p>}
-            <p>{state.stage === "listen" ? en.rangeSustainListen : en.rangeSustainHold}</p>
+            {state.protocol.phase === "down" && <p>{en.rangeSustainLower}</p>}
+            <p>
+              {state.stage === "hold"
+                ? en.rangeSustainHold
+                : state.protocol.attempt === 2
+                  ? en.rangeSustainAgain
+                  : en.rangeSustainListen}
+            </p>
           </div>
         )}
         {(state.step === "speak" || singing) && (
@@ -470,9 +524,20 @@ export function RangeTest({
         )}
         {state.step === "cooldown" && (
           <>
+            {/* What went right first (§3.4), then any ease-off (voice-coach E13). */}
+            <p>{en.rangeCooldown}</p>
             {easeOff.high && <p>{en.rangeEaseOff}</p>}
             {easeOff.low && <p>{en.rangeEaseOffLow}</p>}
-            <p>{en.rangeCooldown}</p>
+            {!coolingDown && (
+              <div className="button-row">
+                <button type="button" onClick={() => setCoolingDown(true)}>
+                  {en.coolDown}
+                </button>
+                <button type="button" className="secondary" onClick={toResult}>
+                  {en.rangeSkipCooldown}
+                </button>
+              </div>
+            )}
           </>
         )}
         {state.step === "saving" && <p>{en.rangeSaving}</p>}
@@ -487,26 +552,16 @@ export function RangeTest({
         )}
       </div>
 
-      {state.step === "cooldown" &&
-        (coolingDown ? (
-          <>
-            <CoolDown />
-            <p>
-              <button type="button" onClick={() => void save()}>
-                {en.rangeSeeRange}
-              </button>
-            </p>
-          </>
-        ) : (
-          <div className="actions">
-            <button type="button" onClick={() => setCoolingDown(true)}>
-              {en.coolDown}
+      {state.step === "cooldown" && coolingDown && (
+        <>
+          <CoolDown />
+          <p>
+            <button type="button" onClick={toResult}>
+              {en.rangeSeeRange}
             </button>
-            <button type="button" className="secondary" onClick={() => void save()}>
-              {en.rangeSkipCooldown}
-            </button>
-          </div>
-        ))}
+          </p>
+        </>
+      )}
 
       {/* The link only before the test starts: leaving later loses the test in progress. */}
       {engineRunning && (

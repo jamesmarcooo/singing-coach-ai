@@ -6,6 +6,7 @@ import {
   easeOffAfter,
   initialRangeState,
   rangeTimings,
+  saveAttempts,
   speakingMidiFrom,
   sustainRecord,
 } from "../../../src/ui/range-flow";
@@ -42,7 +43,18 @@ describe("initialRangeState (H2)", () => {
 
 describe("rangeTimings", () => {
   it("uses the protocol's values", () => {
-    expect(rangeTimings(false)).toEqual({ speakSec: 5, sirenSec: 6, windowSec: 3.5, toneMs: 1000 });
+    expect(rangeTimings(false)).toEqual({
+      speakSec: 5,
+      sirenLeadSec: 1.5,
+      sirenSec: 6,
+      windowSec: 3.5,
+      toneMs: 1000,
+    });
+  });
+
+  it("gives a breath before each siren: 1.5 s, 0.3 s in fast mode (voice-coach E12)", () => {
+    expect(rangeTimings(false).sirenLeadSec).toBe(1.5);
+    expect(rangeTimings(true).sirenLeadSec).toBe(0.3);
   });
 
   it("fast mode shortens the captures but keeps the tone and room for the 1.5 s hold", () => {
@@ -151,7 +163,7 @@ describe("sustainRecord", () => {
     windowSec: 3.5,
   };
 
-  it("is one range attempt with one note event scored 1 for a success", () => {
+  it("is one range attempt with a candidate note event scored 1 for a success", () => {
     const r = sustainRecord({ ...base, result: result() });
     expect(r.attempt).toMatchObject({
       sessionId: 7,
@@ -163,34 +175,98 @@ describe("sustainRecord", () => {
       stabilitySdCents: 12,
     });
     expect(r.attempt.params).toMatchObject({ targetMidi: 52, phase: "up", attempt: 1 });
-    expect(r.notes).toHaveLength(1);
-    expect(r.notes[0]).toMatchObject({ targetMidi: 52, startMs: 1000, durMs: 3500, score: 1 });
-    expect(r.notes[0]!.meanCents).toBeCloseTo(10);
+    expect(r.note).toMatchObject({ targetMidi: 52, startMs: 1000, durMs: 3500, score: 1 });
+    expect(r.note!.meanCents).toBeCloseTo(10);
   });
 
-  it("scores 0 for a miss and carries no cents for an octave-low answer", () => {
+  it("scores 0 for a voiced miss and carries no cents for an octave-low answer", () => {
     const r = sustainRecord({
       ...base,
       result: result({ success: false, stableMidi: 40.1, sdCents: 10 }),
     });
     expect(r.attempt.hitRate).toBe(0);
-    expect(r.notes[0]!.score).toBe(0);
-    expect(r.notes[0]!.meanCents).toBeUndefined();
+    expect(r.note!.score).toBe(0);
+    expect(r.note!.meanCents).toBeUndefined();
   });
 
-  it("records a silent attempt as a miss with no cents", () => {
+  it("keeps a silent attempt's row but gives it no note event (voice-coach E15)", () => {
+    const r = sustainRecord({ ...base, result: silent() });
+    expect(r.note).toBeNull();
+    expect(r.attempt.hitRate).toBe(0);
+    expect(r.attempt.stabilitySdCents).toBeUndefined();
+  });
+
+  it("counts under 0.3 s of voice (no window σ) as silent", () => {
     const r = sustainRecord({
       ...base,
-      result: result({
-        success: false,
-        heldSec: 0,
-        stableMidi: null,
-        sdCents: null,
-        meanRmsDb: null,
-        windowSdCents: null,
-      }),
+      result: result({ success: false, stableMidi: null, sdCents: null, windowSdCents: null }),
     });
-    expect(r.notes[0]).toEqual({ targetMidi: 52, startMs: 1000, durMs: 3500, score: 0 });
-    expect(r.attempt.stabilitySdCents).toBeUndefined();
+    expect(r.note).toBeNull();
+  });
+});
+
+function silent(over: Partial<SustainResult> = {}): SustainResult {
+  return result({
+    success: false,
+    heldSec: 0,
+    stableMidi: null,
+    sdCents: null,
+    meanRmsDb: null,
+    windowSdCents: null,
+    ...over,
+  });
+}
+
+describe("saveAttempts (voice-coach E16: one event per semitone, from the last voiced attempt)", () => {
+  const rec = (target: number, attempt: 1 | 2, r: Partial<SustainResult> | "silent") =>
+    sustainRecord({
+      sessionId: 1,
+      phase: "up",
+      attempt,
+      startedAt: "2027-01-01T12:00:00.000Z",
+      durationMs: 4600,
+      toneMs: 1000,
+      windowSec: 3.5,
+      result:
+        r === "silent"
+          ? silent({ targetMidi: target })
+          : result({ targetMidi: target, runId: `s-${target}-${attempt}`, ...r }),
+    });
+  const scores = (out: ReturnType<typeof saveAttempts>) =>
+    out.map((a) => a.notes.map((n) => [n.targetMidi, n.score]));
+
+  it("keeps every attempt row, in order", () => {
+    const out = saveAttempts([rec(50, 1, {}), rec(51, 1, { success: false }), rec(51, 2, {})]);
+    expect(out.map((a) => a.attempt.params?.targetMidi)).toEqual([50, 51, 51]);
+  });
+
+  it("a hit after a miss gives one hit, on the retry", () => {
+    const out = saveAttempts([rec(51, 1, { success: false }), rec(51, 2, {})]);
+    expect(scores(out)).toEqual([[], [[51, 1]]]);
+  });
+
+  it("two voiced misses give one miss, on the last", () => {
+    const out = saveAttempts([rec(63, 1, { success: false }), rec(63, 2, { success: false })]);
+    expect(scores(out)).toEqual([[], [[63, 0]]]);
+  });
+
+  it("silent then a voiced miss gives one miss, on the voiced attempt", () => {
+    const out = saveAttempts([rec(49, 1, "silent"), rec(49, 2, { success: false })]);
+    expect(scores(out)).toEqual([[], [[49, 0]]]);
+  });
+
+  it("a voiced miss then silence keeps the voiced one", () => {
+    const out = saveAttempts([rec(49, 1, { success: false }), rec(49, 2, "silent")]);
+    expect(scores(out)).toEqual([[[49, 0]], []]);
+  });
+
+  it("silent twice gives no event", () => {
+    const out = saveAttempts([rec(50, 1, "silent"), rec(50, 2, "silent")]);
+    expect(scores(out)).toEqual([[], []]);
+  });
+
+  it("notes are kept apart per semitone", () => {
+    const out = saveAttempts([rec(50, 1, {}), rec(51, 1, {}), rec(49, 1, { success: false })]);
+    expect(scores(out)).toEqual([[[50, 1]], [[51, 1]], [[49, 0]]]);
   });
 });

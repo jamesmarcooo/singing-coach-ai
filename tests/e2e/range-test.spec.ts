@@ -16,8 +16,8 @@ function sql(page: Page, query: string, params: unknown[] = []) {
 }
 
 /** Opens the app with a fake singer and `fast=1`, the first run marked done. */
-async function open(page: Page, singer: string): Promise<void> {
-  await skipFirstRun(page, `&fast=1&singer=${singer}`);
+async function open(page: Page, singer: string, fast = true): Promise<void> {
+  await skipFirstRun(page, `${fast ? "&fast=1" : ""}&singer=${singer}`);
   await page.waitForFunction(() => window.__scai?.sql);
 }
 
@@ -38,8 +38,8 @@ async function seedWarmup(page: Page): Promise<void> {
   });
 }
 
-async function openRangeTest(page: Page, singer: string): Promise<void> {
-  await open(page, singer);
+async function openRangeTest(page: Page, singer: string, fast = true): Promise<void> {
+  await open(page, singer, fast);
   await seedWarmup(page);
   await page.evaluate(() => (window.location.hash = "#/range"));
   await expect(page.getByText(en.rangeIntro)).toBeVisible();
@@ -90,26 +90,35 @@ test("baritone singer completes the test", async ({ page }) => {
   await expect(page.getByText(en.rangeSirenUp)).toBeVisible({ timeout: 5000 });
   await expect(button(page, en.rangeEnough)).toBeVisible();
   await page.waitForTimeout(2000);
-  await page.screenshot({ path: `${SHOTS}/04-siren-up.png`, fullPage: true });
+  await page.screenshot({ path: `${SHOTS}/05-siren-up.png`, fullPage: true });
   await expect(page.getByText(en.rangeSirenDown)).toBeVisible({ timeout: 10_000 });
   await page.waitForTimeout(2000);
-  await page.screenshot({ path: `${SHOTS}/05-siren-down.png`, fullPage: true });
+  await page.screenshot({ path: `${SHOTS}/06-siren-down.png`, fullPage: true });
 
   await expect(page.getByText(en.rangeSustainListen)).toBeVisible({ timeout: 10_000 });
-  await page.screenshot({ path: `${SHOTS}/06-sustain-listen.png`, fullPage: true });
+  await page.screenshot({ path: `${SHOTS}/07-sustain-listen.png`, fullPage: true });
   await expect(page.getByText(en.rangeSustainHold)).toBeVisible({ timeout: 5000 });
   await page.waitForTimeout(1500);
-  await page.screenshot({ path: `${SHOTS}/07-sustain-hold.png`, fullPage: true });
+  await page.screenshot({ path: `${SHOTS}/07b-sustain-hold.png`, fullPage: true });
   // No step counter or progress bar during the held notes (voice-coach ruling).
   await expect(page.getByRole("progressbar")).toHaveCount(0);
 
-  await expect(page.getByText(en.rangeCooldown)).toBeVisible({ timeout: 120_000 });
-  // The mic is off for the cool-down.
+  await expect(page.getByText(en.rangeSustainLower)).toBeVisible({ timeout: 120_000 });
+  await page.screenshot({ path: `${SHOTS}/08-sustain-lower.png`, fullPage: true });
+
+  await expect(page.getByText(en.rangeCooldown)).toBeVisible({ timeout: 60_000 });
+  // Saved before the cool-down is offered (ruling R1): the result and the ended session are
+  // already stored, and the mic is off.
+  expect(await sql(page, "SELECT COUNT(*) AS n FROM range_result")).toEqual([{ n: 1 }]);
+  expect(await sql(page, "SELECT COUNT(*) AS n FROM session WHERE ended_at IS NULL")).toEqual([
+    { n: 0 },
+  ]);
   expect(await page.evaluate(() => window.__scai!.engine.running)).toBe(false);
-  await page.screenshot({ path: `${SHOTS}/08-cooldown-offer.png`, fullPage: true });
+  await page.screenshot({ path: `${SHOTS}/09-cooldown-offer.png`, fullPage: true });
   await button(page, en.coolDown).click();
   await expect(page.getByText(en.coolDownDone)).toBeVisible({ timeout: 5000 });
-  await page.screenshot({ path: `${SHOTS}/09-cooldown-done.png`, fullPage: true });
+  await expect(button(page, en.rangeSkipCooldown)).toHaveCount(0);
+  await page.screenshot({ path: `${SHOTS}/10-cooldown-done.png`, fullPage: true });
   await button(page, en.rangeSeeRange).click();
 
   await expect(page).toHaveURL(/#\/range\/result$/, { timeout: 10_000 });
@@ -141,6 +150,14 @@ test("baritone singer completes the test", async ({ page }) => {
   );
   expect(events.length).toBeGreaterThanOrEqual(15);
   for (const e of events) expect([e.kind, e.exercise_id]).toEqual(["range", "RANGE"]);
+  // At most one voice-model event per semitone (voice-coach E16), though 63 and 47 had retries.
+  const perNote = await sql(
+    page,
+    "SELECT COUNT(*) AS n, COUNT(DISTINCT target_midi) AS notes FROM note_event",
+  );
+  expect(perNote[0]!.n).toBe(perNote[0]!.notes);
+  const attempts = await sql(page, "SELECT COUNT(*) AS n FROM attempt WHERE kind = 'range'");
+  expect(Number(attempts[0]!.n)).toBeGreaterThan(Number(perNote[0]!.n));
   expect(await sql(page, "SELECT speaking_midi FROM profile")).toEqual([{ speaking_midi: 50 }]);
 
   // The range test's own session is ended, and the mic is off.
@@ -162,24 +179,30 @@ test("learner stop ends a phase", async ({ page }) => {
 
   await expect(sustain(page)).toHaveAttribute("data-phase", "up", { timeout: 5000 });
   await expect(sustain(page)).toHaveAttribute("data-target", "50");
-  await expect(page.getByText(en.rangeSustainHold)).toBeVisible({ timeout: 5000 });
+  // Tapped while the reference tone plays: the down phase shows at once (qa M-1)...
+  await expect(page.getByText(en.rangeSustainListen)).toBeVisible();
   await button(page, en.rangeEnough).click();
 
-  // Down starts one below the speaking note.
-  await expect(sustain(page)).toHaveAttribute("data-phase", "down");
+  // Down starts one below the speaking note, with a heads-up.
+  await expect(sustain(page)).toHaveAttribute("data-phase", "down", { timeout: 500 });
   await expect(sustain(page)).toHaveAttribute("data-target", "49");
-  await expect(page.getByText(en.rangeSustainHold)).toBeVisible({ timeout: 5000 });
+  await expect(page.getByText(en.rangeSustainLower)).toBeVisible();
+  // ...and a second tap straight away, while the cut tone is still ending, isn't dropped.
   await button(page, en.rangeEnough).click();
 
-  // "That's enough" in the down phase finishes the test, and it is saved.
-  await expect(page.getByText(en.rangeCooldown)).toBeVisible();
-  await button(page, en.rangeSkipCooldown).click();
-  await expect(page).toHaveURL(/#\/range\/result$/, { timeout: 10_000 });
+  // "That's enough" in the down phase finishes the test, and it is saved before the cool-down.
+  await expect(page.getByText(en.rangeCooldown)).toBeVisible({ timeout: 5000 });
   expect(await sql(page, "SELECT COUNT(*) AS n FROM range_result")).toEqual([{ n: 1 }]);
   // The interrupted attempts aren't stored.
   expect(await sql(page, "SELECT COUNT(*) AS n FROM attempt WHERE kind = 'range'")).toEqual([
     { n: 0 },
   ]);
+
+  // Leaving during the cool-down keeps the result (ruling R1).
+  await page.evaluate(() => (window.location.hash = "#/"));
+  await expect(page.getByText(en.rangeCooldown)).toHaveCount(0);
+  expect(await sql(page, "SELECT COUNT(*) AS n FROM range_result")).toEqual([{ n: 1 }]);
+  expect(await page.evaluate(() => window.__scai!.engine.running)).toBe(false);
 });
 
 test("silent singer still gets a result", async ({ page }) => {
@@ -206,17 +229,20 @@ test("silent singer still gets a result", async ({ page }) => {
       voice_type_confidence: "none",
     },
   ]);
-  // Two quiet tries at the speaking note (50, the default), then two one below.
-  const targets = await sql(
+  // Two quiet tries at the speaking note (50, the default), then two one below: their rows are
+  // kept, but silence never reaches the voice model (voice-coach E15).
+  const attempts = await sql(
     page,
-    "SELECT e.target_midi, e.score FROM note_event e JOIN attempt a ON a.id = e.attempt_id ORDER BY a.id",
+    "SELECT json_extract(params, '$.targetMidi') AS target, hit_rate FROM attempt WHERE kind = 'range' ORDER BY id",
   );
-  expect(targets).toEqual([
-    { target_midi: 50, score: 0 },
-    { target_midi: 50, score: 0 },
-    { target_midi: 49, score: 0 },
-    { target_midi: 49, score: 0 },
+  expect(attempts).toEqual([
+    { target: 50, hit_rate: 0 },
+    { target: 50, hit_rate: 0 },
+    { target: 49, hit_rate: 0 },
+    { target: 49, hit_rate: 0 },
   ]);
+  expect(await sql(page, "SELECT COUNT(*) AS n FROM note_event")).toEqual([{ n: 0 }]);
+  expect(await sql(page, "SELECT COUNT(*) AS n FROM note_stats")).toEqual([{ n: 0 }]);
 });
 
 test("reload mid-test writes nothing", async ({ page }) => {
@@ -249,4 +275,24 @@ test("leaving mid-test turns the mic off and writes nothing", async ({ page }) =
     .toEqual([{ n: 0 }]);
   expect(await sql(page, "SELECT COUNT(*) AS n FROM range_result")).toEqual([{ n: 0 }]);
   expect(await sql(page, "SELECT COUNT(*) AS n FROM note_stats")).toEqual([{ n: 0 }]);
+});
+
+test("a breath comes before each siren", async ({ page }) => {
+  // Real timings: the 1.5 s breath is too short to catch in fast mode.
+  test.setTimeout(60_000);
+  await openRangeTest(page, "baritone", false);
+  await button(page, en.start).click();
+
+  const breathe = page.getByTestId("breathe");
+  await expect(breathe).toHaveText(en.rangeBreathe, { timeout: 10_000 });
+  // The siren card shows with it, and "That's enough" works from the start.
+  await expect(page.getByText(en.rangeSirenUp)).toBeVisible();
+  await expect(button(page, en.rangeEnough)).toBeVisible();
+  await page.screenshot({ path: `${SHOTS}/04-siren-breath.png`, fullPage: true });
+  await expect(breathe).toHaveCount(0, { timeout: 3000 });
+
+  // A tap during the breath acts as in the siren: on to the downward sirens.
+  await expect(breathe).toBeVisible({ timeout: 10_000 });
+  await button(page, en.rangeEnough).click();
+  await expect(page.getByText(en.rangeSirenDown)).toBeVisible();
 });
