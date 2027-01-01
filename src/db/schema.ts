@@ -97,6 +97,10 @@ export interface RangeResultTable {
   voice_type: string | null;
   voice_type_confidence: string | null;
   created_at: string;
+  /** v2. JSON: the full VoiceTypeGuess. */
+  voice_type_json: string | null;
+  /** v2. 'sustains' | 'fallback' | null. */
+  comfortable_source: string | null;
 }
 
 export interface BaselineTable {
