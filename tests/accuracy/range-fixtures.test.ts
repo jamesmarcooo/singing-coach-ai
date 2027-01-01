@@ -8,7 +8,8 @@
  * 0.3 s into it (reaction time).
  *
  * Gates (fixed): full and comfortable within ±1 semitone at each end, and the expected `likely`
- * voice type. The printed table is the evidence for ADR-0003.
+ * voice type. The 10 dB cells gate full differently (ADR-0003 D9; see CONDITIONS_10DB). The
+ * printed table is the evidence for ADR-0003.
  */
 import { afterAll, describe, expect, test } from "vitest";
 import { PitchAnalyzer } from "../../src/audio/pitch-core";
@@ -52,14 +53,17 @@ const SINGERS: Singer[] = [
   },
 ];
 
-/**
- * No 10 dB cells: there, the siren's short holds at the low extreme are mostly unvoiced, so full
- * misses its low end by more than 1 semitone (comfortable and the voice type still pass). Pending
- * an architect ruling; see the Week 3 final-fix report.
- */
 const CONDITIONS = [48000, 44100].flatMap((sampleRate) =>
   [null, 20].map((snrDb) => ({ sampleRate, snrDb })),
 );
+
+/**
+ * 10 dB cells (ADR-0003 D9): the siren's short holds at the low extreme are mostly unvoiced in
+ * pink noise, so full falls short of the truth there. They have their own gates: comfortable,
+ * source, voice type and strain as above; full never wider than the truth (±1); plus a regression
+ * guard on the shortfall.
+ */
+const CONDITIONS_10DB = [48000, 44100].map((sampleRate) => ({ sampleRate, snrDb: 10 }));
 
 function runFrames(audio: Float32Array, sampleRate: number): EngineFrame[] {
   const analyzer = new PitchAnalyzer({ sampleRate });
@@ -145,26 +149,56 @@ function expectNear(got: MidiRange | null, want: MidiRange) {
   expect(Math.abs(got!.high - want.high)).toBeLessThanOrEqual(TOLERANCE_SEMITONES);
 }
 
+/** Runs one cell and adds its row to the printed table. */
+function runCell(singer: Singer, sampleRate: number, snrDb: number | null): Outcome {
+  const outcome = runTest(singer, sampleRate, snrDb);
+  const { analysis, voice, sustains, endedBy } = outcome;
+  const d = voice.distances;
+  const type =
+    voice.kind === "likely"
+      ? `likely ${voice.type}`
+      : voice.kind === "between"
+        ? `between ${voice.types.join(" and ")}`
+        : "none";
+  rows.push(
+    `| ${singer.name} | ${sampleRate} | ${snrDb === null ? "clean" : `${snrDb} dB`} | ${fmt(singer.spec.full)} / ${fmt(analysis.full)} | ${fmt(singer.spec.comfortable)} / ${fmt(analysis.comfortable)} | ${analysis.comfortableSource} | ${type} (${d ? `${d.bass}/${d.baritone}/${d.tenor}` : "-"}) | ${sustains.length} / ${sustains.filter((r) => r.strained).length} | ${strainPeaks(sustains)} | ${endedBy.join(", ")} |`,
+  );
+  return outcome;
+}
+
 describe.each(SINGERS)("range test, $name singer", (singer) => {
   test.each(CONDITIONS)(
     "$sampleRate Hz, SNR $snrDb",
     ({ sampleRate, snrDb }) => {
-      const { analysis, voice, sustains, endedBy } = runTest(singer, sampleRate, snrDb);
-      const d = voice.distances;
-      const type =
-        voice.kind === "likely"
-          ? `likely ${voice.type}`
-          : voice.kind === "between"
-            ? `between ${voice.types.join(" and ")}`
-            : "none";
-      rows.push(
-        `| ${singer.name} | ${sampleRate} | ${snrDb === null ? "clean" : `${snrDb} dB`} | ${fmt(singer.spec.full)} / ${fmt(analysis.full)} | ${fmt(singer.spec.comfortable)} / ${fmt(analysis.comfortable)} | ${analysis.comfortableSource} | ${type} (${d ? `${d.bass}/${d.baritone}/${d.tenor}` : "-"}) | ${sustains.length} / ${sustains.filter((r) => r.strained).length} | ${strainPeaks(sustains)} | ${endedBy.join(", ")} |`,
-      );
+      const { analysis, voice, sustains } = runCell(singer, sampleRate, snrDb);
       expect(sustains.filter((r) => r.strained)).toEqual([]);
       expectNear(analysis.full, singer.spec.full);
       expectNear(analysis.comfortable, singer.spec.comfortable);
       expect(analysis.comfortableSource).toBe("sustains");
       expect(voice).toMatchObject({ kind: "likely", type: singer.expected });
+    },
+    CELL_TIMEOUT_MS,
+  );
+});
+
+describe.each(SINGERS)("range test at 10 dB SNR (ADR-0003 D9), $name singer", (singer) => {
+  test.each(CONDITIONS_10DB)(
+    "$sampleRate Hz, SNR $snrDb",
+    ({ sampleRate, snrDb }) => {
+      const { analysis, voice, sustains } = runCell(singer, sampleRate, snrDb);
+      const truth = singer.spec.full;
+      expect(sustains.filter((r) => r.strained)).toEqual([]);
+      expectNear(analysis.comfortable, singer.spec.comfortable);
+      expect(analysis.comfortableSource).toBe("sustains");
+      expect(voice).toMatchObject({ kind: "likely", type: singer.expected });
+      // Full is never wider than the truth.
+      expect(analysis.full).not.toBeNull();
+      expect(analysis.full!.low).toBeGreaterThanOrEqual(truth.low - TOLERANCE_SEMITONES);
+      expect(analysis.full!.high).toBeLessThanOrEqual(truth.high + TOLERANCE_SEMITONES);
+      // Regression guard, not an acceptance gate: today's measured shortfall at 10 dB (ADR-0003
+      // D9 and Known limits). It only catches a further decline; it doesn't make the shortfall OK.
+      expect(analysis.full!.low).toBeLessThanOrEqual(truth.low + 4);
+      expect(analysis.full!.high).toBeGreaterThanOrEqual(truth.high - 2);
     },
     CELL_TIMEOUT_MS,
   );
