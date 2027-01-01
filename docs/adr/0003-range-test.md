@@ -1,7 +1,7 @@
 # ADR-0003: Range test, range analysis and voice type (Week 3)
 
 - **Status:** Accepted
-- **Date:** 2027-01-01 (amended 2027-01-01: D2 segmentation rewritten in `49e7959` and `a869784`, D7 implemented in `77d6026`; Task 4 protocol, H5 window signals and R3 amendment in `7c392eb`, `4169a28`, `d8ef43d`)
+- **Date:** 2027-01-01 (amended 2027-01-01: D2 segmentation rewritten in `49e7959` and `a869784`, D7 implemented in `77d6026`; Task 4 protocol, H5 window signals and R3 amendment in `7c392eb`, `4169a28`, `d8ef43d`; final-review fix wave `b8c7f4c`..`014f6f3`: gap bridging, R7 amended, `voiceTypeFor`, caller contracts, D9 ruling on 10 dB cells)
 - **Spec:** §6.2 (range, voice type, learned voice fit), §3.5 (H2, H3, H5, H6, H9), §2.1 (persona), §8.1 (`range_result`, `note_stats`)
 - **Plan:** `docs/superpowers/plans/2027-01-01-week-3-range-and-voice-model.md`, Tasks 3–5
 
@@ -34,6 +34,11 @@ H2 gates the whole test: it is locked unless a warm-up ended in the last 30 minu
    - **A phase ends (H3)** after 2 failed attempts at the same note, when the strain proxy fires (H5), when the learner taps "That's enough" (always visible during sirens and sustains), or at the step limit.
    - **H5 strain proxy** (Task 4, D2a): it only ends a phase and never pushes.
    - **Stale results:** `record()` ignores a result for any target other than the current step's. This covers a window that was still finishing when the learner tapped "That's enough", so it can't count against the first note of the next phase.
+   - **Input validation:** `createRangeProtocol` throws `RangeError` for a non-integer `speakingMidi` (NaN included) and for a negative or non-integer `maxUp` / `maxDown` (NaN and Infinity included). 0 is allowed.
+   - **Caller contracts** (JSDoc; the screen in Task 7 must keep them):
+     - `runId` is unique per attempt, retries included (and per siren pass for `stableNotes`), because full-range support (D3) relies on it;
+     - `judgeSustain`'s `windowStart` is in engine-frame time (`EngineFrame.t`, the audio clock), not wall-clock time;
+     - build the H5 context with `strainContextFor(step, result, previous)` in `strain.ts`. It returns `phaseExtremeMidi = step.targetMidi`, `sessionMedianRmsDb = medianRmsDb(previous)`, and `consecutiveFailsAtNote = result.success ? 0 : step.attempt`.
 
 After the test the app recommends the W4 cool-down (H6). Nothing in the analysis uses loudness to reward the learner (H9). `meanRmsDb` feeds only the strain proxy.
 
@@ -50,12 +55,18 @@ The stepping lives in `createRangeProtocol` (`src/domain/range/protocol.ts`, Tas
 
 - **Stable note** (§6.2 step 1), in `stableNotes`: a run of consecutive voiced frames lasting at least 300 ms that stays within ±50 cents of its own median.
   - **Segmentation: longest valid window first** (`segments` in `stable.ts`, commit `a869784`).
-    - Voiced stretches are split at unvoiced frames; no window crosses one.
+    - **Voiced stretches** are split at gaps of **more than 4** unvoiced frames (`MAX_GAP_FRAMES = 4`, commit `b8c7f4c`). A gap of up to 4 frames (4 hops of 128 samples: about 11 ms at 48 kHz, 11.6 ms at 44.1 kHz) is bridged inside the stretch. No window crosses a longer gap.
+    - Unvoiced frames never enter the median, the spread check, the validity check or σ. A window's length is still measured by time (last voiced t − first voiced t), so a bridged gap counts towards duration.
     - Within a stretch, take the **longest** valid window: every frame within ±50 cents of **that window's own** median, lasting at least 300 ms. Ties go to the earliest start.
     - Then recurse on the frames left and right of it. The output stays in time order.
     - **Pruning:** a window's spread (max − min) can't exceed 100 cents, and a start is abandoned once it can't beat the best window found so far.
     - A fast-check property compares the result with a brute-force oracle.
   - **History.** The first version (`d1be058`) grew runs greedily against a running median, which split on-target 5.5 Hz vibrato of ±37 cents or more. The second (`49e7959`) took the earliest valid start, which cut a real hold short after an onset scoop. In a 720-case scoop-then-hold sweep, 293 cases had a valid window of at least 1.5 s but a shorter `heldSec`. The longest-first search gives 0, matching an exhaustive search. §6.2 says "its median", which is the whole run's.
+  - **Gap bridging (deviation from §6.2's literal "run of voiced frames").** The engine's median-3 bridges only a single unvoiced frame. Gaps of about 11 ms are detector dropouts, not the singer stopping, and a singer can't meaningfully stop and restart within 11 ms. Without bridging, 2-frame dropouts split held notes into two short runs and on-target holds failed.
+    - **Evidence** (baritone-ish, 48 kHz, targets 48 / 55 / 62, 15 seeds): comfortable holds failing at 10 dB went from **12/45 before to 0/45 after**. It was 0/45 at 15 and 20 dB after too; at 6 dB all 45 fail (information only, no gate).
+    - **Shared logic:** `windowSignals` (D2a) uses the same bridging. A gap of ≤ 4 frames doesn't restart the onset stretch, and a bridged gap's time counts towards the 0.3 s minimum for σ.
+    - **Cost if wrong:** two phrases about 10 ms apart merge. That is harmless, because they must still fit within ±50 cents of one median.
+    - The brute-force oracle in the property test uses the same definition.
   - **Median convention.** The median is the middle element (the lower middle one for an even count), not the mean of the two middle values. With an averaged median, a run split half and half between two notes 80 cents apart sits 40 cents from both and would count as one note. With the middle element it is still two notes, so a real note change splits as it should (the 80-cent-jump unit tests pass unchanged).
   - **Cost.** Real sustains and glides take under 22 ms. The worst case, on contrived signals, is **60 ms for a 3.5 s window and 190 ms for a 6 s siren**. This is pure domain code run once per window after the window closes, never per frame or in the audio path. Callers must keep it that way; at these costs it doesn't need a worker.
   - `sdCents` is the population σ of the run's frames.
@@ -156,6 +167,8 @@ With these centres, "likely bass" covers m ≤ 54, "likely baritone" 55 ≤ m �
 
 A 15-semitone range inside all three bands always scores 15/25, so the overlap score can't tell them apart. It fails the threshold (not above 0.6) and the margin (0 leads). The nearest-centre rule gives 48–62 distances of 3 / 2 / 5, so "likely baritone".
 
+**Thin data claims no type** (plan Review Focus 5). Callers use `voiceTypeFor(analysis)`, not `guessVoiceType` directly. It returns `{ kind: "none", distances: null }` unless `comfortableSource === "sustains"`. A fallback comfortable range is a guess shrunk from the full range, so it never yields a voice type.
+
 **Use.** The voice type is used only for labels and reference-tone octaves, **never to gate content** (§6.2 coach's note). The copy "Your range grows with training. This is today's snapshot." appears next to it.
 
 ### D7: Comfortable is not clamped to full; full is widened to include it (ruling)
@@ -193,9 +206,34 @@ The fixture results don't change, because comfortable already sits inside full t
 - **`range_result.comfortable_source TEXT`** (R5): `"sustains"`, `"fallback"` or null. With it, `Repo` `latest()` can return a complete `RangeAnalysis`, and the result screen can ask for more singing next time when the value came from the fallback.
 - **Settings key `voiceModelDecayedAt`** (R4), as data rather than DDL:
   - it is inserted with `INSERT OR IGNORE`, with the value `json_quote(strftime('%Y-%m-%dT%H:%M:%fZ','now'))`;
-  - `voiceModel.load()` applies ×0.97 per **whole** week since that timestamp, then advances it by `weeks × 7 d`, which keeps the remainder;
-  - a missing key is set to now with no decay, so the migration is idempotent within a week.
+  - decay is applied by one shared helper, `decayIfDue(conn, nowIso)`, in `src/db/repo.ts`. It applies ×0.97 per **whole** week since that timestamp, then advances the stamp by `weeks × 7 d`, which keeps the remainder;
+  - a missing or unreadable key is set to now with no decay, so the migration is idempotent within a week;
+  - a **future-dated stamp** (for example, a clock that went backwards) is clamped to now, with no decay. Otherwise it would stall decay.
+- **R7 amended (decay inside the save).** `voiceModel.load()` runs `decayIfDue` in its own transaction.
+  - `range.saveCompleted` runs `decayIfDue` **inside its transaction, before `applyEvents`**, so fresh evidence is never decayed as if it were old.
+  - The original R7 applied events to undecayed rows, and the next `load()` then decayed the fresh events by the whole gap.
+  - `SaveRangeInput` takes an optional `nowIso`, which sets `created_at`, `last_seen` and the decay time (default: the clock).
+  - The save also rejects attempts whose `sessionId` differs from the input's, and `applyEvents` skips events with a non-finite `targetMidi` or `durMs`.
+  - If the save fails, the decay rolls back with it.
 - **Atomicity:** the range result, its attempts, note events and `note_stats` updates are written in one transaction, and only when the test completes. An abandoned test writes nothing (Task 5).
+
+### D9: Fixture cells at 10 dB (ruling)
+
+**Finding.** The final-review fix wave added 10 dB pink-noise cells (2 singers × 48 / 44.1 kHz) with the plan's gates. In all four cells, comfortable (exact), source `"sustains"`, the expected likely type and 0 strained pass. Full range misses: baritone **47–66** (truth 43–66), tenor **51–68** (truth 48–70). The cause is a detector voicing limit at low f0 in pink noise, not the stretch logic (Known limits).
+
+**Options:**
+- (a) leave the 10 dB cells out;
+- (b) gate them for what the analysis can honestly deliver at 10 dB.
+
+**Ruling: (b).** They are a **separate condition set** (for example `CONDITIONS_10DB`); the plan's `CONDITIONS` (clean, 20 dB) and its gates stay exactly as they are. The plan's exit criterion names only clean and 20 dB, so this adds coverage and widens no gate. Each 10 dB cell asserts:
+1. comfortable within ±1 semitone of the singer's truth at both ends;
+2. `comfortableSource === "sustains"`;
+3. `voiceTypeFor(analysis)` is the expected `likely` type;
+4. 0 strained sustains;
+5. full is non-null and **never wider than the truth**: `full.low ≥ truth.full.low − 1` and `full.high ≤ truth.full.high + 1`. The ±1 is the same rounding allowance as the main gate, applied on the outside only. This catches phantom low or high notes from noise, the failure that would mislead the learner;
+6. a **regression guard, not an acceptance gate**, at the measured values: `full.low ≤ truth.full.low + 4` and `full.high ≥ truth.full.high − 2`. This pins today's shortfall (baritone low +4; tenor low +3, high −2) so it can't get worse unnoticed. Tighten it if the detector improves; never loosen it without a new ruling.
+
+A narrower full range at 10 dB is the safe direction. It under-claims what the learner reached, and the voice model's priors simply start more conservatively outside comfortable.
 
 ## Alternatives considered
 
@@ -207,7 +245,10 @@ The fixture results don't change, because comfortable already sits inside full t
 - **Greedy, running-median segmentation** (`d1be058`): replaced (D2). It split on-target vibrato of ±37 cents or more.
 - **Earliest-start window search** (`49e7959`): replaced by longest-first (`a869784`, D2). It cut holds short after an onset scoop.
 - **Averaged median for even counts:** rejected (D2). It merges two notes 80 cents apart into one.
-- **Gap-tolerant or smoothed segmentation:** deferred (see Known limits). The strict "run of voiced frames" matches §6.2 and passes the fixtures.
+- **Strict "run of voiced frames" with no gap tolerance:** replaced by bridging of ≤ 4 frames (D2). It failed 12/45 comfortable holds at 10 dB.
+- **Wider gap bridging (to rescue the 10 dB siren ends):** rejected. The low-end gaps reach 37 frames (about 100 ms), which is real missing data, not a dropout.
+- **Leaving the 10 dB cells out entirely:** rejected (D9). It would leave comfortable, voice type and strain untested in noise.
+- **Smoothed-contour segmentation:** not needed after the longest-first search and gap bridging.
 
 ## Consequences
 
@@ -217,6 +258,7 @@ The fixture results don't change, because comfortable already sits inside full t
   - the voice-type rule is the nearest band centre with a 1.0-semitone margin;
   - the ±100-cent, non-folded sustain tolerance;
   - the support rule is "another run within 1 semitone";
+  - a stable note bridges unvoiced gaps of up to 4 frames (D2);
   - the fallback width rule (below 7 → full);
   - §8.1 `range_result` gains `voice_type_json` and `comfortable_source`.
 - **"Between" is rare** (two 1-semitone bands of midpoints). The hedge lives in the copy instead: always "likely", and always the snapshot line.
@@ -231,7 +273,15 @@ The fixture results don't change, because comfortable already sits inside full t
   - ±48 cents gives a stable note but σ ≈ 34 cents, so the sustain is a **miss** by the σ gate. It still counts as full-range evidence.
   - The remaining limits are the spec's own. Vibrato wider than ±50 cents can't form a stable note at all (every frame must be within ±50 cents of the median). A sine vibrato wider than about ±42 cents has σ above 30 cents and can't be a sustain success.
   - Whether real beginner vibrato gets near these limits is a question for `qa` with real recordings. Few beginners have vibrato this wide; a wide, slow wobble is more likely.
-- **Single-frame dropouts split a run.** One unvoiced frame (2.7–2.9 ms at hop 128) inside a held note closes the run. A real 2 s hold with a dropout at 1.0 s becomes two 1.0 s runs and a miss. This did not happen at 20 dB SNR in the fixtures. Candidate fix: bridge gaps of 1–2 frames inside a run. Check with real recordings and the Task 4 strain and fail paths.
+- **Dropouts longer than 4 frames still split a run** (D2). Since `b8c7f4c` a 2 s hold with a 5-frame gap is a miss; 0/45 holds failed at 10 dB in the seeded sweep. `MAX_GAP_FRAMES` counts engine frames, so the bridged time is about 11 ms at 48 kHz and 11.6 ms at 44.1 kHz. Check on real recordings.
+- **Full range under-reads in heavy low-frequency noise (10 dB pink).** The siren's 0.5 s hold at the low extreme is mostly unvoiced:
+  - baritone at MIDI 43 (48 kHz, seeds 1–4): only **21–55 of 189** frames voiced, with gaps of **6–37 frames**;
+  - tenor at MIDI 48: **92–126 of 187** voiced, with gaps up to **15 frames**;
+  - where frames are voiced the pitch is correct (0 frames more than 50 cents off).
+  - So the sirens yield stable notes only away from the low end. Full range reads **47–66 instead of 43–66** (baritone, low end 4 short) and **51–68 instead of 48–70** (tenor, 3 short at the low end and 2 at the top), at both 48 and 44.1 kHz.
+  - Comfortable, voice type and strain are unaffected, because they come from sustains.
+  - The direction is safe: it under-claims, never over-claims. D9 gates it as "never wider than the truth", plus a regression guard.
+  - Candidate fix, decided on real recordings: review the clarity gate for low notes in noise (ADR-0002 Known limits has the same candidate, clarity 0.80 in low mode plus the sr/60 lag cap). Don't bridge wider gaps.
 - **The synthetic singer is idealised.**
   - Comfortable notes always succeed on the first try, and notes outside comfortable always fail twice. Retry-then-succeed is covered only by unit tests.
   - It never triggers the strain proxy (0 strained in every cell), so H5 is covered by unit tests only. Those include loud, wobbly synthetic audio through the real `PitchAnalyzer` and `PitchEngine`.
@@ -257,7 +307,7 @@ The fixture results don't change, because comfortable already sits inside full t
 
 Setup:
 
-- 2 singers × {48 kHz, 44.1 kHz} × {clean, 20 dB pink noise};
+- 2 singers × {48 kHz, 44.1 kHz} × {clean, 20 dB pink noise}: the plan's gated set. The 10 dB cells are gated separately under D9;
 - 4 sirens, then stepping with `createRangeProtocol` and `strainFlag` (D1), each run through a fresh `PitchAnalyzer` and `createPitchEngine()`;
 - noise at 20 dB SNR relative to each run's RMS including silences, seeded per run. `addNoise` scales the noise to the **whole clip's** RMS, silences included. The SNR over the voiced part is therefore better than labelled: about **0.5 dB** better for sirens and up to about **3.7 dB** better for failed sustains (the most silence). The "20 dB" cells are about 20.5–23.7 dB voiced SNR. This is mild compared with the 10 dB cells of ADR-0002's matrix, but it should be read as such;
 - `strained` from `strainFlag`. The test asserts 0 strained in every cell. Every cell has 19 (baritone) or 20 (tenor) sustains, and both phases end by `two-fails`.
@@ -281,7 +331,18 @@ Every cell is exact: 0 semitones of error at both ends of both ranges. The two o
 
 The table was re-run after the Task 3 fix rounds (`49e7959`, `77d6026`, `a869784`) and after the Task 4 switch and its fix rounds (`7c392eb`, `4169a28`, `d8ef43d`). It is unchanged and exact in all 8 cells, with 0 strained.
 
-### Suite after Task 4 fix round 2 (`d8ef43d`)
+**10 dB cells** (final-review fix wave, same singer; measured before D9's assertions were written):
 
-- `npm test`: 660/660 (612 at `d1be058`, 625 at `a869784`, then the Task 4 protocol, strain and window-signal tests);
+| singer | rate | full truth / measured | comfortable truth / measured | source | voice type | sustains / strained |
+|---|---|---|---|---|---|---|
+| baritone-ish | 48000 | 43–66 / 47–66 | 48–62 / 48–62 | sustains | likely baritone (3/2/5) | 19 / 0 |
+| baritone-ish | 44100 | 43–66 / 47–66 | 48–62 / 48–62 | sustains | likely baritone (3/2/5) | 19 / 0 |
+| tenor-ish | 48000 | 48–70 / 51–68 | 52–67 / 52–67 | sustains | likely tenor (7.5/2.5/0.5) | 20 / 0 |
+| tenor-ish | 44100 | 48–70 / 51–68 | 52–67 / 52–67 | sustains | likely tenor (7.5/2.5/0.5) | 20 / 0 |
+
+Before gap bridging, the same cells gave comfortable 50–53 with no type (baritone, 48 kHz) and 48–54 "likely bass" (baritone, 44.1 kHz). Bridging fixed comfortable and the type; full range stays limited by voicing. The clean and 20 dB table above is unchanged after the fix wave.
+
+### Suite after the final-review fix wave (`014f6f3`)
+
+- `npm test`: 723/723 (612 at `d1be058`, 625 at `a869784`, 660 at `d8ef43d`, then Task 5 and the fix wave);
 - lint, typecheck and Prettier: clean.
