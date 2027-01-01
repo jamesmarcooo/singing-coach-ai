@@ -43,6 +43,20 @@ const range = (from: number, to: number) =>
   Array.from({ length: Math.abs(to - from) + 1 }, (_, i) => from + i * Math.sign(to - from));
 
 describe("createRangeProtocol", () => {
+  test("rejects a non-integer speaking note and a negative or non-integer step limit", () => {
+    expect(() => createRangeProtocol({ speakingMidi: 50.5 })).toThrow(RangeError);
+    expect(() => createRangeProtocol({ speakingMidi: Number.NaN })).toThrow(RangeError);
+    for (const bad of [-1, 1.5, Number.NaN, Number.POSITIVE_INFINITY]) {
+      expect(() => createRangeProtocol({ speakingMidi: SPEAKING, maxUp: bad })).toThrow(RangeError);
+      expect(() => createRangeProtocol({ speakingMidi: SPEAKING, maxDown: bad })).toThrow(
+        RangeError,
+      );
+    }
+    expect(() =>
+      createRangeProtocol({ speakingMidi: SPEAKING, maxUp: 0, maxDown: 0 }),
+    ).not.toThrow();
+  });
+
   test("starts on the speaking note, going up", () => {
     const p = createRangeProtocol({ speakingMidi: SPEAKING });
     expect(p.current()).toEqual({ phase: "up", targetMidi: SPEAKING, attempt: 1 });

@@ -5,6 +5,10 @@
  * speakingMidi − 1 (at most −maxDown). A failed attempt is retried once. A phase ends on the
  * second fail at a note, on a strained result (H5; the caller computes it with `strainFlag`),
  * when the learner says "That's enough", or after the note at the step limit.
+ *
+ * Caller contract: each attempt is its own run, so give every attempt's SustainResult (and its
+ * stable notes) a unique runId, retries included; the full-range support rule in `analyseRange`
+ * needs evidence from different runs.
  */
 import type { SustainResult } from "./stable";
 
@@ -37,6 +41,17 @@ export function createRangeProtocol(opts: {
   maxDown?: number;
 }): RangeProtocol {
   const { speakingMidi, maxUp = DEFAULT_MAX_UP, maxDown = DEFAULT_MAX_DOWN } = opts;
+  if (!Number.isInteger(speakingMidi)) {
+    throw new RangeError(`speakingMidi must be a whole MIDI note, got ${speakingMidi}`);
+  }
+  for (const [name, value] of [
+    ["maxUp", maxUp],
+    ["maxDown", maxDown],
+  ] as const) {
+    if (!Number.isInteger(value) || value < 0) {
+      throw new RangeError(`${name} must be a whole number ≥ 0, got ${value}`);
+    }
+  }
   const results: SustainResult[] = [];
   const endedBy: EndReason[] = [];
   let phase: "up" | "down" | "done" = "up";
