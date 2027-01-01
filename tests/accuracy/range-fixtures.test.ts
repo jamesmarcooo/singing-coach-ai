@@ -4,7 +4,7 @@
  * PitchEngine (default options), in 128-sample blocks, then `analyseRange` and `guessVoiceType`.
  *
  * The stepping is the real `createRangeProtocol`; `strained` comes from `strainFlag` against the
- * median rms of the sustains before this one. Each sustain window is 3.5 s; the singer starts
+ * median rms (`medianRmsDb`) of the sustains before this one. Each sustain window is 3.5 s; the singer starts
  * 0.3 s into it (reaction time).
  *
  * Gates (fixed): full and comfortable within ±1 semitone at each end, and the expected `likely`
@@ -21,7 +21,7 @@ import {
   stableNotes,
   type SustainResult,
 } from "../../src/domain/range/stable";
-import { strainFlag } from "../../src/domain/range/strain";
+import { medianRmsDb, strainFlag } from "../../src/domain/range/strain";
 import { guessVoiceType, type VoiceTypeId } from "../../src/domain/range/voice-type";
 import { type SingerSpec, sirenAudio, sustainAudio } from "../support/singer";
 import { addNoise, concat, silence } from "../support/signals";
@@ -64,15 +64,6 @@ function runFrames(audio: Float32Array, sampleRate: number): EngineFrame[] {
     analyzer.process(audio.subarray(i, i + BLOCK), i / sampleRate, (f) => out.push(engine.push(f)));
   }
   return out;
-}
-
-/** Median rms (dB) of the sustains that have one; null when none does. */
-function medianRmsDb(results: readonly SustainResult[]): number | null {
-  const values = results.flatMap((r) => (r.meanRmsDb === null ? [] : [r.meanRmsDb]));
-  if (values.length === 0) return null;
-  values.sort((a, b) => a - b);
-  const mid = values.length >> 1;
-  return values.length % 2 === 1 ? values[mid]! : (values[mid - 1]! + values[mid]!) / 2;
 }
 
 type Outcome = {
@@ -132,12 +123,22 @@ const rows: string[] = [];
 afterAll(() => {
   console.log(
     [
-      "| singer | rate | SNR | full exp / got | comfortable exp / got | source | voice type (bass/baritone/tenor) | sustains / strained | ended by |",
-      "|---|---|---|---|---|---|---|---|---|",
+      "| singer | rate | SNR | full exp / got | comfortable exp / got | source | voice type (bass/baritone/tenor) | sustains / strained | max window σ / dB over median | ended by |",
+      "|---|---|---|---|---|---|---|---|---|---|",
       ...rows,
     ].join("\n"),
   );
 });
+
+/** The largest window σ, and the largest rise over the running median, across the sustains. */
+function strainPeaks(sustains: readonly SustainResult[]): string {
+  const sd = Math.max(0, ...sustains.map((r) => r.windowSdCents ?? 0));
+  const rise = sustains.map((r, i) => {
+    const median = medianRmsDb(sustains.slice(0, i));
+    return median === null || r.meanRmsDb === null ? 0 : r.meanRmsDb - median;
+  });
+  return `${sd.toFixed(1)} / ${Math.max(0, ...rise).toFixed(1)}`;
+}
 
 function expectNear(got: MidiRange | null, want: MidiRange) {
   expect(got).not.toBeNull();
@@ -158,8 +159,9 @@ describe.each(SINGERS)("range test, $name singer", (singer) => {
             ? `between ${voice.types.join(" and ")}`
             : "none";
       rows.push(
-        `| ${singer.name} | ${sampleRate} | ${snrDb === null ? "clean" : `${snrDb} dB`} | ${fmt(singer.spec.full)} / ${fmt(analysis.full)} | ${fmt(singer.spec.comfortable)} / ${fmt(analysis.comfortable)} | ${analysis.comfortableSource} | ${type} (${d ? `${d.bass}/${d.baritone}/${d.tenor}` : "-"}) | ${sustains.length} / ${sustains.filter((r) => r.strained).length} | ${endedBy.join(", ")} |`,
+        `| ${singer.name} | ${sampleRate} | ${snrDb === null ? "clean" : `${snrDb} dB`} | ${fmt(singer.spec.full)} / ${fmt(analysis.full)} | ${fmt(singer.spec.comfortable)} / ${fmt(analysis.comfortable)} | ${analysis.comfortableSource} | ${type} (${d ? `${d.bass}/${d.baritone}/${d.tenor}` : "-"}) | ${sustains.length} / ${sustains.filter((r) => r.strained).length} | ${strainPeaks(sustains)} | ${endedBy.join(", ")} |`,
       );
+      expect(sustains.filter((r) => r.strained)).toEqual([]);
       expectNear(analysis.full, singer.spec.full);
       expectNear(analysis.comfortable, singer.spec.comfortable);
       expect(analysis.comfortableSource).toBe("sustains");

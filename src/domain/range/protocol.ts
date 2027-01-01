@@ -20,7 +20,10 @@ export type ProtocolStep =
 
 export interface RangeProtocol {
   current(): ProtocolStep;
-  /** Takes the result of the current step and advances. Ignored once done. */
+  /**
+   * Takes the result of the current step and advances. Ignored once done, and when the result is for
+   * another target (a window that was still finishing after "That's enough").
+   */
   record(result: SustainResult): void;
   /** Ends the current phase. Ignored once done. */
   learnerStop(): void;
@@ -66,7 +69,7 @@ export function createRangeProtocol(opts: {
     current: () =>
       phase === "done" ? { phase, endedBy: [...endedBy] } : { phase, targetMidi, attempt },
     record(result) {
-      if (phase === "done") return;
+      if (phase === "done" || result.targetMidi !== targetMidi) return;
       results.push(result);
       if (result.strained) endPhase("strain");
       else if (result.success) nextNote();

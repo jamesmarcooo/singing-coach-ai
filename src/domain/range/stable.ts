@@ -9,6 +9,9 @@
  * first frame t. The median is the middle element (the lower middle one for an even count): with
  * an averaged median, a run split half and half between two notes 80 cents apart would sit 40
  * cents from both and count as one note; with a middle element it is two notes, as it should be.
+ *
+ * A sustain also carries two strain signals (H5) measured over the whole window, not the stable
+ * run: a run by definition stays within ±50 cents of its median, so its σ can't show a wobble.
  */
 import type { EngineFrame } from "../pitch/engine";
 
@@ -26,8 +29,12 @@ export type SustainResult = {
   success: boolean;
   heldSec: number;
   stableMidi: number | null;
+  /** σ of the stable run. */
   sdCents: number | null;
+  /** Mean rms (dB) of the window's voiced frames after the onset trim. */
   meanRmsDb: number | null;
+  /** σ in cents of those same frames about their median; null under 0.3 s of them. */
+  windowSdCents: number | null;
   strained: boolean;
 };
 
@@ -46,6 +53,9 @@ const DEFAULT_HOLD_SEC = 1.5;
 const DEFAULT_MAX_SD_CENTS = 30;
 /** Not octave-folded: the range test needs the real octave. */
 const DEFAULT_TARGET_TOL_CENTS = 100;
+/** Left out of the window-level signals, counted from the first voiced frame: the scoop in. */
+const ONSET_TRIM_SEC = 0.2;
+const MIN_WINDOW_SD_SEC = 0.3;
 
 /** A stable run as frame indices [start, end] (inclusive) into the input array. */
 type Segment = { start: number; end: number; median: number };
@@ -263,11 +273,46 @@ export function stableNotes(
   return segments(frames, minSec, tolCents).map((seg) => toNote(frames, seg, runId));
 }
 
+/** The strain signals over every voiced frame of the window, the onset trimmed off. */
+function windowSignals(
+  frames: readonly EngineFrame[],
+): Pick<SustainResult, "meanRmsDb" | "windowSdCents"> {
+  const onset = frames.find((f) => f.midi !== null);
+  const from = onset === undefined ? Infinity : onset.t + ONSET_TRIM_SEC;
+  const midis: number[] = [];
+  let rmsSum = 0;
+  let voicedSec = 0;
+  let previousT: number | null = null;
+  for (const f of frames) {
+    if (f.midi === null || f.t < from) {
+      previousT = null;
+      continue;
+    }
+    midis.push(f.midi);
+    rmsSum += f.rms;
+    // Gaps between voiced stretches don't count towards the duration.
+    if (previousT !== null) voicedSec += f.t - previousT;
+    previousT = f.t;
+  }
+  if (midis.length === 0) return { meanRmsDb: null, windowSdCents: null };
+  const meanRmsDb = rmsSum / midis.length;
+  if (voicedSec < MIN_WINDOW_SD_SEC) return { meanRmsDb, windowSdCents: null };
+  midis.sort((a, b) => a - b);
+  const median = midis[(midis.length - 1) >> 1]!;
+  let sq = 0;
+  for (const midi of midis) sq += (midi - median) ** 2;
+  return { meanRmsDb, windowSdCents: Math.sqrt(sq / midis.length) * 100 };
+}
+
 /**
  * Judges one sustain attempt: the longest stable note inside [windowStart, windowStart + windowSec]
  * is a success when it lasts ≥ holdSec, has σ ≤ maxSdCents and its median is within ±tolCents of
- * the target (not octave-folded). heldSec, stableMidi, sdCents and meanRmsDb (mean of frame rms in
- * dB) describe that note; with no stable note they are 0 / null.
+ * the target (not octave-folded). heldSec, stableMidi and sdCents describe that note; with no stable
+ * note they are 0 / null.
+ *
+ * meanRmsDb and windowSdCents (the strain signals) cover all the window's voiced frames from 200 ms
+ * after the first one, whether or not there is a stable note. meanRmsDb is null if none remain;
+ * windowSdCents (population σ about their median) is null if they add up to less than 0.3 s.
  */
 export function judgeSustain(
   frames: readonly EngineFrame[],
@@ -284,6 +329,7 @@ export function judgeSustain(
   } = opts;
   const windowEnd = windowStart + windowSec;
   const inWindow = frames.filter((f) => f.t >= windowStart && f.t <= windowEnd);
+  const signals = windowSignals(inWindow);
 
   let best: Segment | null = null;
   for (const seg of segments(inWindow, DEFAULT_MIN_SEC, DEFAULT_STABLE_TOL_CENTS)) {
@@ -298,14 +344,12 @@ export function judgeSustain(
       heldSec: 0,
       stableMidi: null,
       sdCents: null,
-      meanRmsDb: null,
+      ...signals,
     };
   }
 
   const note = toNote(inWindow, best, runId);
   const heldSec = note.endT - note.startT;
-  let rmsSum = 0;
-  for (let i = best.start; i <= best.end; i++) rmsSum += inWindow[i]!.rms;
   const success =
     heldSec >= holdSec &&
     note.sdCents <= maxSdCents &&
@@ -317,6 +361,6 @@ export function judgeSustain(
     heldSec,
     stableMidi: note.medianMidi,
     sdCents: note.sdCents,
-    meanRmsDb: rmsSum / (best.end - best.start + 1),
+    ...signals,
   };
 }

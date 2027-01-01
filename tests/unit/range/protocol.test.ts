@@ -18,6 +18,7 @@ function result(
     stableMidi: targetMidi,
     sdCents: 10,
     meanRmsDb: -30,
+    windowSdCents: 10,
     strained: false,
     ...over,
   };
@@ -89,7 +90,13 @@ describe("createRangeProtocol", () => {
   });
 
   test("silence twice ends the phase", () => {
-    const silent = { stableMidi: null, sdCents: null, meanRmsDb: null, heldSec: 0 };
+    const silent = {
+      stableMidi: null,
+      sdCents: null,
+      meanRmsDb: null,
+      windowSdCents: null,
+      heldSec: 0,
+    };
     const p = createRangeProtocol({ speakingMidi: SPEAKING });
     answer(p, false, silent);
     answer(p, false, silent);
@@ -126,6 +133,16 @@ describe("createRangeProtocol", () => {
     answer(p, false, { strained: true });
     expect(p.current()).toEqual({ phase: "done", endedBy: ["strain", "strain"] });
     expect(p.results.at(-1)!.strained).toBe(true);
+  });
+
+  test("a result for another target is ignored (a window finishing after That's enough)", () => {
+    const p = createRangeProtocol({ speakingMidi: SPEAKING });
+    climbTo(p, SPEAKING + 2);
+    p.learnerStop();
+    p.record(result(SPEAKING + 2, true));
+    p.record(result(SPEAKING + 2, false, { strained: true }));
+    expect(p.current()).toEqual({ phase: "down", targetMidi: 49, attempt: 1 });
+    expect(p.results.map((r) => r.targetMidi)).toEqual([50, 51]);
   });
 
   test("once done, record and learnerStop do nothing", () => {

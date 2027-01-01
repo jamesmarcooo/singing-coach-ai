@@ -165,7 +165,38 @@ describe("judgeSustain", () => {
       stableMidi: null,
       sdCents: null,
       meanRmsDb: null,
+      windowSdCents: null,
     });
+  });
+
+  test("window signals skip the first 200 ms from the first voiced frame", () => {
+    // A loud, high onset, then a steady hold: neither reaches the window-level signals.
+    const f = [...unvoiced(0, 0.5), ...held(0.5, 0.2, target + 3, 0, -5), ...held(0.7, 2, target)];
+    const r = judgeSustain(f, "s1", target, 0);
+    expect(r.meanRmsDb).toBeCloseTo(-20, 5);
+    expect(r.windowSdCents).toBeCloseTo(0, 5);
+  });
+
+  test("window signals are reported when there is no stable note", () => {
+    const f = vibratoNote(0.3, 2.5, target, 80, 0, 5.5, -12);
+    const r = judgeSustain(f, "s1", target, 0);
+    expect(r).toMatchObject({ success: false, stableMidi: null, sdCents: null, heldSec: 0 });
+    expect(r.meanRmsDb).toBeCloseTo(-12, 5);
+    // A sine of ±80 cents has σ = 80 / √2.
+    expect(r.windowSdCents).toBeGreaterThan(54);
+    expect(r.windowSdCents).toBeLessThan(59);
+  });
+
+  test("σ needs 0.3 s of voiced frames after the trim; rms needs any", () => {
+    const short = judgeSustain(held(0.3, 0.45, target), "s1", target, 0);
+    expect(short.meanRmsDb).toBeCloseTo(-20, 5);
+    expect(short.windowSdCents).toBeNull();
+    const onsetOnly = judgeSustain(held(0.3, 0.19, target), "s1", target, 0);
+    expect(onsetOnly.meanRmsDb).toBeNull();
+    expect(onsetOnly.windowSdCents).toBeNull();
+    // Gaps don't count towards the 0.3 s.
+    const gappy = [...held(0.3, 0.4, target), ...unvoiced(0.7, 1), ...held(1.7, 0.05, target)];
+    expect(judgeSustain(gappy, "s1", target, 0).windowSdCents).toBeNull();
   });
 
   test("±40¢ vibrato at 5.5 Hz on target is a success (σ ≈ 28 cents)", () => {
@@ -243,6 +274,10 @@ describe("judgeSustain", () => {
     const r = judgeSustain(f, "s1", target, 0);
     expect(r.success).toBe(true);
     expect(r.stableMidi).toBeCloseTo(target, 1);
-    expect(r.meanRmsDb).toBeCloseTo(-25, 5);
+    expect(r.sdCents).toBeLessThan(15);
+    // The window signals cover every voiced frame, the earlier short note included.
+    expect(r.meanRmsDb).toBeGreaterThan(-25);
+    expect(r.meanRmsDb).toBeLessThan(-20);
+    expect(r.windowSdCents).toBeGreaterThan(100);
   });
 });

@@ -18,6 +18,7 @@ function sustain(targetMidi: number, success: boolean, strained = false): Sustai
     stableMidi: targetMidi,
     sdCents: 10,
     meanRmsDb: -20,
+    windowSdCents: 10,
     strained,
   };
 }
@@ -123,6 +124,7 @@ describe("analyseRange: comfortable sits inside full (ADR-0003 D7)", () => {
           heldSec: 2,
           sdCents: 10,
           meanRmsDb: -20,
+          windowSdCents: 10,
         }));
         const r = analyseRange(stable, sus);
         if (r.comfortable === null) return r.comfortableSource === null;

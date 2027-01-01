@@ -1,5 +1,10 @@
 import { describe, expect, test } from "vitest";
-import { strainFlag } from "../../../src/domain/range/strain";
+import { PitchAnalyzer } from "../../../src/audio/pitch-core";
+import { midiToHz } from "../../../src/domain/pitch/notes";
+import { createPitchEngine, type EngineFrame } from "../../../src/domain/pitch/engine";
+import { judgeSustain, type SustainResult } from "../../../src/domain/range/stable";
+import { medianRmsDb, strainFlag } from "../../../src/domain/range/strain";
+import { concat, constant, silence, synth, vibrato } from "../../support/signals";
 
 type Result = Parameters<typeof strainFlag>[0];
 type Ctx = Parameters<typeof strainFlag>[1];
@@ -13,7 +18,8 @@ function result(over: Partial<Result> = {}): Result {
     success: false,
     heldSec: 1,
     stableMidi: 60,
-    sdCents: 45,
+    sdCents: 10,
+    windowSdCents: 45,
     meanRmsDb: MEDIAN_DB + 7,
     ...over,
   };
@@ -35,7 +41,7 @@ describe("strainFlag (H5)", () => {
   });
 
   test("louder but steady (σ 20) does not fire", () => {
-    expect(strainFlag(result({ sdCents: 20 }), ctx())).toBe(false);
+    expect(strainFlag(result({ windowSdCents: 20 }), ctx())).toBe(false);
   });
 
   test("unsteady but only 5 dB louder does not fire", () => {
@@ -44,7 +50,13 @@ describe("strainFlag (H5)", () => {
 
   test("the thresholds: 6 dB counts, σ 40 does not", () => {
     expect(strainFlag(result({ meanRmsDb: MEDIAN_DB + 6 }), ctx())).toBe(true);
-    expect(strainFlag(result({ sdCents: 40 }), ctx())).toBe(false);
+    expect(strainFlag(result({ windowSdCents: 40 }), ctx())).toBe(false);
+  });
+
+  test("σ is the window's, not the stable run's", () => {
+    expect(strainFlag(result({ sdCents: null, stableMidi: null }), ctx())).toBe(true);
+    expect(strainFlag(result({ sdCents: 45, windowSdCents: 20 }), ctx())).toBe(false);
+    expect(strainFlag(result({ windowSdCents: null }), ctx())).toBe(false);
   });
 
   test("covers the 3 semitones at the extreme of either phase, and no further", () => {
@@ -59,7 +71,12 @@ describe("strainFlag (H5)", () => {
   });
 
   test("3 consecutive fails at the extreme fire, 2 do not", () => {
-    const quiet = result({ meanRmsDb: null, sdCents: null, stableMidi: null });
+    const quiet = result({
+      meanRmsDb: null,
+      sdCents: null,
+      windowSdCents: null,
+      stableMidi: null,
+    });
     expect(strainFlag(quiet, ctx({ consecutiveFailsAtNote: 3 }))).toBe(true);
     expect(strainFlag(quiet, ctx({ consecutiveFailsAtNote: 2 }))).toBe(false);
     expect(strainFlag(quiet, ctx({ consecutiveFailsAtNote: 3, phaseExtremeMidi: 63 }))).toBe(false);
@@ -70,5 +87,73 @@ describe("strainFlag (H5)", () => {
     expect(strainFlag(result(), ctx({ sessionMedianRmsDb: null, consecutiveFailsAtNote: 3 }))).toBe(
       true,
     );
+  });
+});
+
+describe("medianRmsDb", () => {
+  const previous = (...levels: (number | null)[]) =>
+    levels.map((meanRmsDb): SustainResult => ({ ...result({ meanRmsDb }), strained: false }));
+
+  test("the middle value, or the mean of the two middle ones", () => {
+    expect(medianRmsDb(previous(-20, -40, -30))).toBe(-30);
+    expect(medianRmsDb(previous(-20, -40, -30, -10))).toBe(-25);
+  });
+
+  test("skips silent sustains; null when nothing is left", () => {
+    expect(medianRmsDb(previous(null, -30, null))).toBe(-30);
+    expect(medianRmsDb(previous(null))).toBeNull();
+    expect(medianRmsDb([])).toBeNull();
+  });
+});
+
+describe("H5 end to end: audio → analyser → engine → judgeSustain → strainFlag", () => {
+  const SAMPLE_RATE = 48000;
+  const TARGET = 60;
+  const AMP = 0.1;
+  const LOUDER = AMP * 10 ** (8 / 20);
+
+  function judge(audio: Float32Array) {
+    const analyzer = new PitchAnalyzer({ sampleRate: SAMPLE_RATE });
+    const engine = createPitchEngine();
+    const frames: EngineFrame[] = [];
+    const input = concat(silence(0.3, SAMPLE_RATE), audio);
+    for (let i = 0; i < input.length; i += 128) {
+      analyzer.process(input.subarray(i, i + 128), i / SAMPLE_RATE, (f) =>
+        frames.push(engine.push(f)),
+      );
+    }
+    return judgeSustain(frames, "s", TARGET, 0);
+  }
+
+  const steady = () => judge(synth("vowel-a", constant(midiToHz(TARGET)), 2.5, SAMPLE_RATE, AMP));
+  const wobbly = (amp: number) =>
+    judge(synth("vowel-a", vibrato(midiToHz(TARGET), 80, 5.5), 2.5, SAMPLE_RATE, amp));
+
+  const flag = (r: ReturnType<typeof judge>) => {
+    const first = steady();
+    return strainFlag(r, {
+      phase: "up",
+      phaseExtremeMidi: TARGET,
+      sessionMedianRmsDb: medianRmsDb([{ ...first, strained: false }]),
+      consecutiveFailsAtNote: r.success ? 0 : 1,
+    });
+  };
+
+  test("a loud (+8 dB), wobbly (±80¢) sustain at the extreme fires", () => {
+    const r = wobbly(LOUDER);
+    expect(r.success).toBe(false);
+    expect(r.windowSdCents).toBeGreaterThan(40);
+    expect(flag(r)).toBe(true);
+  });
+
+  test("a steady sustain at normal loudness does not", () => {
+    expect(flag(steady())).toBe(false);
+  });
+
+  test("neither loudness nor wobble alone fires", () => {
+    expect(flag(wobbly(AMP))).toBe(false);
+    expect(
+      flag(judge(synth("vowel-a", constant(midiToHz(TARGET)), 2.5, SAMPLE_RATE, LOUDER))),
+    ).toBe(false);
   });
 });
