@@ -8,6 +8,7 @@ import { en } from "../i18n/en";
 import { FrameRing, frameRingCapacity } from "../pitch-line/frame-ring";
 import { HISTORY_SEC, PitchLine } from "../pitch-line/PitchLine";
 import { readoutView, type LastVoiced } from "../pitch-line/readout";
+import { ZONE_STYLE } from "../pitch-line/zone-style";
 import { useRepo } from "../RepoProvider";
 import { readSavedMic, startEngineWithSavedMic, type SavedMic } from "../start-engine";
 
@@ -17,14 +18,6 @@ const TARGET_MAX = 76;
 const TOLERANCE_CENTS = 50;
 /** Sizes the frame ring until the engine reports its real rate (resized on every start). */
 const ASSUMED_SAMPLE_RATE = 48000;
-
-/** Zone colours (§3.4): green, amber with an arrow, soft blue. Never red. */
-const ZONE_STYLE: Record<FeedbackZone, { color: string; arrow: string }> = {
-  on: { color: "var(--zone-on)", arrow: "" },
-  "close-high": { color: "var(--zone-close)", arrow: en.arrowDown },
-  "close-low": { color: "var(--zone-close)", arrow: en.arrowUp },
-  far: { color: "var(--zone-far)", arrow: "" },
-};
 
 const MIC_MESSAGE: Record<MicErrorKind, string> = {
   denied: en.micDenied,

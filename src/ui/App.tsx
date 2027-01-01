@@ -10,6 +10,8 @@ import {
 import { en } from "./i18n/en";
 import { redirect } from "./navigate";
 import { RepoProvider, useRepo } from "./RepoProvider";
+import { Baseline } from "./screens/Baseline";
+import { BaselineResult } from "./screens/BaselineResult";
 import { Home } from "./screens/Home";
 import { LivePitch } from "./screens/LivePitch";
 import { MicCheck } from "./screens/MicCheck";
@@ -19,12 +21,6 @@ import { Welcome } from "./screens/Welcome";
 
 // Lazy, so the storage spike stays out of the main bundle (ADR-0001).
 const DbSpike = lazy(() => import("./screens/DbSpike").then((m) => ({ default: m.DbSpike })));
-
-/** A placeholder for a screen that a later task builds. */
-const stub = (title: string) =>
-  function Stub() {
-    return <h2>{title}</h2>;
-  };
 
 function MicCheckRoute() {
   return <MicCheck settings={useRepo().settings} />;
@@ -37,8 +33,8 @@ const routes: Record<string, ComponentType> = {
   "#/settings": Settings,
   "#/mic-check": MicCheckRoute,
   "#/warmup": Warmup,
-  "#/baseline": stub(en.baselineTitle),
-  "#/baseline/result": stub(en.baselineResultTitle),
+  "#/baseline": Baseline,
+  "#/baseline/result": BaselineResult,
   "#/spike/db": DbSpike,
 };
 

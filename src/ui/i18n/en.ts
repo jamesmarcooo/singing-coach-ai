@@ -100,6 +100,41 @@ export const en = {
   backToHome: "Back to home",
   baselineTitle: "Listen and sing",
   baselineResultTitle: "Your starting point",
+  baselineHum: "Hum any comfortable note for 3 seconds.",
+  baselineHumAgain: "Let's try that once more: a relaxed hum, any note.",
+  baselineListen: "Listen…",
+  baselineYourTurn: "Your turn: sing or hum it back.",
+  /** Progress through the pitch-match tones. */
+  baselineNoteOf: (i: number, n: number) => `Note ${i} of ${n}`,
+  pairPrompt: "Which note was higher?",
+  pairFirst: "First was higher",
+  pairSecond: "Second was higher",
+  resultHeadline: "Here's where you're starting",
+  matchSummary: (h: number, n: number) => `You matched ${h} of ${n} notes.`,
+  /** Follows matchSummary, by hits: 0–1, 2–3, 4–5. */
+  matchEncourage: {
+    low: "That's a real starting point. Matching is a skill, and we'll build it step by step.",
+    mid: "Good start: your voice is already finding notes.",
+    high: "Great ear-voice connection already!",
+  },
+  thresholdQuarter:
+    "You can hear pitch differences smaller than a quarter of a step. That's the hard part, and you have it.",
+  thresholdHalf: "You can hear differences of about half a step. That's a solid ear to build on.",
+  thresholdStep: "You can hear differences of about one step. Ears sharpen quickly with practice.",
+  thresholdMore: "Telling close notes apart takes practice for everyone. We'll train it together.",
+  advanced: "Advanced",
+  /** Advanced only: the listening-check threshold, in cents. */
+  advancedThreshold: (cents: number) => `Listening threshold: ${cents} cents`,
+  /** Advanced only: the mean distance from the target over the notes you sang; null if none. */
+  advancedMeanCents: (cents: number | null) =>
+    cents === null
+      ? "Average distance from the notes: no voice heard"
+      : `Average distance from the notes: ${cents} cents`,
+  coolDown: "Cool down (30 s)",
+  coolDownDone: "Nice and easy. Your voice is ready to rest.",
+  goToPractice: "Go to practice",
+  /** The result screen opened before any baseline was saved. */
+  resultNone: "Your starting point shows up here once you've done the listening and singing games.",
   dbSpike: {
     title: "Storage spike",
     crossOriginIsolated: (value: boolean) => `crossOriginIsolated: ${String(value)}`,

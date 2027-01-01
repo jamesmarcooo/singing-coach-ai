@@ -221,7 +221,9 @@ test("leaving the warm-up for another screen stops the mic and ends the session"
     .not.toBeNull();
 });
 
-test("leaving a warm-up opened on someone else's session leaves that session open", async ({
+// Task 9 ruling: leaving the baseline before its save (here, back to the warm-up) stops the mic
+// and ends the session, so the warm-up starts over with Start and no session is left open.
+test("returning from the baseline to the warm-up ends that session and asks for Start", async ({
   page,
 }) => {
   await openWarmup(page);
@@ -230,12 +232,16 @@ test("leaving a warm-up opened on someone else's session leaves that session ope
   await button(page, en.warmupSkip).click();
   await button(page, en.warmupSkipAnyway).click();
   await expect(page).toHaveURL(/#\/baseline$/);
-  // Back to the warm-up with the session (and engine) still open, then away again.
+  // Wait for the baseline to render, so the way back really leaves it.
+  await expect(page.getByRole("heading", { name: en.baselineTitle })).toBeVisible();
   await page.evaluate(() => (window.location.hash = "#/warmup"));
   await expect(page.getByRole("heading", { name: en.warmupTitle })).toBeVisible();
-  await page.evaluate(() => (window.location.hash = "#/settings"));
-  await expect(page.getByRole("heading", { name: en.settingsTitle })).toBeVisible();
+  await expect(button(page, en.start)).toBeVisible();
+  await expect.poll(() => page.evaluate(() => window.__scai!.engine.running)).toBe(false);
+  await expect
+    .poll(async () => (await sql(page, "SELECT ended_at FROM session"))[0]?.ended_at)
+    .not.toBeNull();
+  // The warm-up didn't open a session of its own on a mic that was being stopped.
   await page.waitForTimeout(500);
-  expect(await sql(page, "SELECT ended_at FROM session")).toEqual([{ ended_at: null }]);
-  expect(await page.evaluate(() => window.__scai!.engine.running)).toBe(true);
+  expect(await sql(page, "SELECT id FROM session")).toHaveLength(1);
 });
