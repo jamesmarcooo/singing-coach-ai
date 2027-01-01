@@ -57,7 +57,8 @@ export function priorFor(
  * Applies scored note events to the stats. Returns a new map; the input is not changed. Notes with
  * no stored entry start at their prior (seeded by `seed`); only notes with a counted event get an
  * entry, and entries for notes with no counted event are the same objects as in `stats`.
- * Events shorter than 250 ms, or whose score is not a finite number, are ignored.
+ * Events shorter than 250 ms, or whose score, target or duration is not a finite number, are
+ * ignored.
  *
  * Callers must not pass octave-folded events (e.g. the baseline's pitch match): they say nothing
  * about the real octave, so they don't update the model. Range sustains are never folded.
@@ -75,7 +76,14 @@ export function applyEvents(
   const out = new Map(stats);
   const centsWeight = new Map<number, number>();
   for (const e of events) {
-    if (e.durMs < MIN_EVENT_MS || !Number.isFinite(e.score)) continue;
+    if (
+      !Number.isFinite(e.durMs) ||
+      e.durMs < MIN_EVENT_MS ||
+      !Number.isFinite(e.score) ||
+      !Number.isFinite(e.targetMidi)
+    ) {
+      continue;
+    }
     const midi = Math.round(e.targetMidi);
     let s = out.get(midi);
     if (s === undefined || s === stats.get(midi)) {

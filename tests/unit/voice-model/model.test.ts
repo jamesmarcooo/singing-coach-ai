@@ -69,6 +69,23 @@ describe("applyEvents", () => {
     expect(edge.get(55)).toMatchObject({ alpha: 4, n: 1 });
   });
 
+  test("an event with a non-finite target or duration is skipped", () => {
+    const stored = statsOf(stat(55, 3, 1));
+    const out = applyEvents(
+      stored,
+      [
+        event(Number.NaN, 0.9),
+        event(Number.POSITIVE_INFINITY, 0.9),
+        event(55, 0.9, Number.NaN),
+        event(55, 0.9, Number.POSITIVE_INFINITY),
+      ],
+      seed,
+      NOW,
+    );
+    expect([...out.keys()]).toEqual([55]);
+    expect(out.get(55)).toBe(stored.get(55));
+  });
+
   test("the target is rounded to the nearest semitone", () => {
     const out = applyEvents(new Map(), [event(57.4, 0.9), event(57.6, 0.1)], seed, NOW);
     expect(out.get(57)).toMatchObject({ alpha: 4, beta: 1, n: 1 });
