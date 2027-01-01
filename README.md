@@ -35,6 +35,8 @@ Nothing is sent anywhere: the results are saved in your browser. If you close th
 
 **Free practice.** From Home, choose **Free practice**, pick a target note with − and +, and press **Start**. The line shows your voice against the target as you hum or sing, and a few plain words tell you which way to go. Slide gently until it says "Right on!". Any octave counts, and quiet is fine.
 
+**Find your range.** From Home, choose **Find your range (about 5 minutes)**. It needs a warm-up from the last 30 minutes; if there isn't one, **Warm up first** takes you through it and brings you back. Count from 1 to 5 in your speaking voice, slide up and down like a siren, then hold some notes. Stop when it starts to feel like effort: **That's enough** is always there during the slides and held notes. The result shows your comfortable notes today on a piano keyboard strip and, with enough held notes, a likely voice type. It is a snapshot: your range grows with training, and you can redo the test from Home. Note numbers are under **Advanced details**, and the result stays in your browser.
+
 **Keep it easy.** Sing at a comfortable, speaking-level volume and stop when it starts to feel like effort. If singing hurts, stop. Hoarseness that lasts more than 2 weeks is worth checking with a doctor (ENT).
 
 **Settings → backup.** Your progress lives only in this browser, so export a backup now and then. In **Settings**, **Export backup** downloads a file; **Import backup** replaces your current progress with one (it asks first, and a file that isn't a valid backup is refused without touching your data). Settings also lets you choose the tone you copy: soft (voice-like) or pure.

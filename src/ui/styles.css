@@ -8,6 +8,12 @@
   --surface: #f1f5f9;
   --page: #ffffff;
   --accent: #1f4e85;
+  /* Keyboard strip (M8): comfortable solid, full light. Blues and greys only, never red. */
+  --strip-comfortable: #2f6db5;
+  --strip-full: #bcd6f2;
+  --strip-white: #ffffff;
+  --strip-black: #475569;
+  --strip-edge: #64748b;
 
   color-scheme: light;
   font-family:
@@ -130,4 +136,77 @@ a {
 .card + .card,
 .card-gap {
   margin-top: 1rem;
+}
+
+/* Space under a card that sits above a list of buttons. */
+.card-gap-below {
+  margin-bottom: 1rem;
+}
+
+/* The M8 keyboard strip. Band rules come after the key-colour rules, so they win. */
+.keyboard-strip {
+  margin: 1rem 0;
+}
+
+.keyboard-strip svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.keyboard-strip text {
+  fill: var(--ink);
+  font-size: 11px;
+  text-anchor: middle;
+}
+
+.keyboard-strip .key {
+  stroke: var(--strip-edge);
+  stroke-width: 1;
+}
+
+.keyboard-strip .key.white {
+  fill: var(--strip-white);
+}
+
+/* The dark outline keeps the black keys readable inside a blue band. */
+.keyboard-strip .key.black {
+  fill: var(--strip-black);
+  stroke: var(--ink);
+}
+
+.keyboard-strip .key.comfortable {
+  fill: var(--strip-comfortable);
+}
+
+.keyboard-strip .key.full {
+  fill: var(--strip-full);
+}
+
+.keyboard-strip figcaption {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+  font-size: 0.9rem;
+}
+
+.swatch {
+  display: inline-block;
+  width: 0.9em;
+  height: 0.9em;
+  margin-right: 0.4em;
+  border: 1px solid var(--strip-edge);
+}
+
+.swatch.comfortable {
+  background: var(--strip-comfortable);
+}
+
+.swatch.full {
+  background: var(--strip-full);
+}
+
+.health-note {
+  color: var(--muted);
+  font-size: 0.9rem;
 }

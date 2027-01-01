@@ -85,3 +85,4 @@ Debug URL flags (for e2e tests and manual checks; e.g. `http://localhost:5173/?d
 - `?debug=1`: exposes `window.__scai` (`engine`, `tone`, `measureLatency`, and once the DB opens, `repo` and `sql` for row assertions). The other flags need it.
 - `&fast=1`: shortens timed steps: each warm-up card and the result-screen cool-down last 1 s; the baseline hum capture and each pitch-match listening window last 1.5 s. Reference tones keep their length.
 - `&seed=<n>`: seeds the PRNG (mulberry32) used for random choices, e.g. the listening check's base notes, so runs are repeatable. Without it they use the clock.
+- `&singer=baritone|tenor|silent`: a debug-only fake singer replaces the mic, and the screens cue it at each step. `baritone`: comfortable 48–62, full 43–66, speaking 50. `tenor`: comfortable 52–67, full 48–70, speaking 55. `silent`: no voice.

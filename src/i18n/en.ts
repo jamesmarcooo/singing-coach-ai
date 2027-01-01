@@ -196,6 +196,35 @@ export const en = {
   rangeSkipCooldown: "Skip to your range",
   /** Shown with the cool-down: goes on to the result whenever the learner likes. */
   rangeSeeRange: "See your range",
+  /** Range result and the Home entry (Week 3 plan Task 8). */
+  rangeResultTitle: "Your range today",
+  rangeComfortableLine: (a: string, b: string) => `Your comfortable notes today: ${a} to ${b}.`,
+  rangeFullLine: (a: string, b: string) => `You reached from ${a} to ${b}.`,
+  voiceLikely: (type: string) => `Your voice sounds most like a ${type}.`,
+  voiceBetween: (a: string, b: string) => `Your voice sits between ${a} and ${b}.`,
+  voiceNone: "We'll be able to guess your voice type after a bit more singing.",
+  voiceTypeNames: { bass: "bass", baritone: "baritone", tenor: "tenor" },
+  rangeNeedMore:
+    "We didn't catch enough held notes this time. That's fine: next time, try holding each note a little longer.",
+  rangeSnapshot: "Your range grows with training. This is today's snapshot.",
+  rangeUsedFor:
+    "We'll use this to choose exercises and songs that suit your voice. It stays on this device.",
+  /** H7 (spec §3.5): shown with rangeSnapshot. */
+  rangeH7:
+    "If singing hurts, stop. Hoarseness that lasts more than 2 weeks is worth checking with a doctor (ENT).",
+  /** Aria-label of the keyboard strip. */
+  rangeStripLabel: "Piano keyboard strip",
+  /** Under the strip: the solid keys and the light keys. */
+  rangeLegendComfortable: "Comfortable",
+  rangeLegendFull: "Also reached",
+  /** Advanced only. */
+  rangeMidiFull: (low: number, high: number) => `Full range in MIDI numbers: ${low} to ${high}`,
+  rangeMidiComfortable: (low: number, high: number) =>
+    `Comfortable range in MIDI numbers: ${low} to ${high}`,
+  homeFindRange: "Find your range (about 5 minutes)",
+  homeComfortableLine: (a: string, b: string) => `Your comfortable notes: ${a} to ${b}.`,
+  homeSeeRange: "See my range",
+  homeRedoRange: "Redo the range test",
   dbSpike: {
     title: "Storage spike",
     crossOriginIsolated: (value: boolean) => `crossOriginIsolated: ${String(value)}`,
