@@ -9,6 +9,7 @@ import { en } from "../i18n/en";
 import { navigate } from "../navigate";
 import { FrameRing, frameRingCapacity } from "../pitch-line/frame-ring";
 import { HISTORY_SEC, PitchLine } from "../pitch-line/PitchLine";
+import { useEngineRunning } from "../engine-running";
 import { useRepo } from "../RepoProvider";
 import { useSession } from "../session";
 import { readSavedMic, startEngineWithSavedMic, type SavedMic } from "../start-engine";
@@ -46,7 +47,7 @@ export function Warmup({ engine = audioEngine }: { engine?: AudioEngine }) {
   const { sessionId, begin, finish } = useSession();
   const [fast] = useState(() => isFastMode());
   const [ring] = useState(() => new FrameRing(frameRingCapacity(ASSUMED_SAMPLE_RATE, HISTORY_SEC)));
-  const [engineRunning, setEngineRunning] = useState(() => engine.running);
+  const engineRunning = useEngineRunning(engine);
   const [starting, setStarting] = useState(false);
   const [error, setError] = useState<MicErrorKind | null>(null);
   const [saveFailed, setSaveFailed] = useState(false);
@@ -62,6 +63,8 @@ export function Warmup({ engine = audioEngine }: { engine?: AudioEngine }) {
   const startedHere = useRef(false);
   /** The session this screen began, the only one its leave-cleanup may end. */
   const begunHere = useRef<number | null>(null);
+  /** This screen's begin() while it is in flight (resolves null if it was called off). */
+  const pendingBegin = useRef<Promise<number | null> | null>(null);
   /** Time the current card has run, in ms, and when it first started. */
   const elapsedMs = useRef(0);
   const cardStartedAt = useRef<string | null>(null);
@@ -91,7 +94,6 @@ export function Warmup({ engine = audioEngine }: { engine?: AudioEngine }) {
   useEffect(
     () =>
       engine.onState((s) => {
-        setEngineRunning(s.running);
         if (s.running) {
           const sampleRate = engine.context?.sampleRate;
           if (sampleRate !== undefined) ring.resize(frameRingCapacity(sampleRate, HISTORY_SEC));
@@ -107,11 +109,13 @@ export function Warmup({ engine = audioEngine }: { engine?: AudioEngine }) {
   useEffect(() => {
     if (!engineRunning || sessionId !== null || finished) return;
     let active = true;
-    repo.profile
-      .get()
-      .then((p) => begin(p?.level ?? "L0"))
+    // Not begun if the screen was left (or the mic lost) while the profile was being read.
+    const beginning = repo.profile.get().then((p) => (active ? begin(p?.level ?? "L0") : null));
+    pendingBegin.current = beginning;
+    beginning
       .then((id) => {
-        begunHere.current = id;
+        if (pendingBegin.current === beginning) pendingBegin.current = null;
+        if (id !== null) begunHere.current = id;
       })
       .catch(() => {
         if (active) setSaveFailed(true);
@@ -131,8 +135,13 @@ export function Warmup({ engine = audioEngine }: { engine?: AudioEngine }) {
         engine.stop().catch(() => {});
       }
       const own = begunHere.current;
+      const pending = pendingBegin.current;
       begunHere.current = null;
+      pendingBegin.current = null;
       if (own !== null) finish(own).catch(() => {});
+      // A begin still in flight when the screen was left: end that session once it exists.
+      else if (pending)
+        pending.then((id) => (id !== null ? finish(id) : undefined)).catch(() => {});
     },
     [engine, finish],
   );
