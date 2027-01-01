@@ -1,7 +1,7 @@
 # ADR-0003: Range test, range analysis and voice type (Week 3)
 
 - **Status:** Accepted
-- **Date:** 2027-01-01 (amended 2027-01-01: D2 segmentation rewritten in `49e7959` and `a869784`, D7 implemented in `77d6026`)
+- **Date:** 2027-01-01 (amended 2027-01-01: D2 segmentation rewritten in `49e7959` and `a869784`, D7 implemented in `77d6026`; Task 4 protocol, H5 window signals and R3 amendment in `7c392eb`, `4169a28`, `d8ef43d`)
 - **Spec:** §6.2 (range, voice type, learned voice fit), §3.5 (H2, H3, H5, H6, H9), §2.1 (persona), §8.1 (`range_result`, `note_stats`)
 - **Plan:** `docs/superpowers/plans/2027-01-01-week-3-range-and-voice-model.md`, Tasks 3–5
 
@@ -13,7 +13,7 @@ Week 3 builds the Must-have range test (M7), its result screen (M8) and the star
 - **§6.2's overlap score can't separate the male bands.** Each band is 25 semitones wide and they overlap heavily. A typical beginner's comfortable range of about 14 semitones gets the same score for every band (worked example below), so the "likely" rule almost never fires.
 - **Details the spec leaves open:** the protocol's stepping, the target tolerance for a sustain, whether octave answers count, how "seen in only one run" is tested, and which extra columns the result needs.
 
-This ADR records the protocol and analysis as built in Task 3 (`src/domain/range/`), the two deviations from §6.2, the schema additions that Task 5 makes, and the fixture evidence. Controller rulings are cited by their working IDs (R1–R7).
+This ADR records the protocol and analysis as built in Tasks 3 and 4 (`src/domain/range/`), the H5 strain signals, the two deviations from §6.2, the schema additions that Task 5 makes, and the fixture evidence. Controller rulings are cited by their working IDs (R1–R7).
 
 ## Decision
 
@@ -32,11 +32,19 @@ H2 gates the whole test: it is locked unless a warm-up ended in the last 30 minu
    - **Each step:** a 1000 ms reference tone at the target itself, in the learner's octave, then a 3.5 s window to hold the note. Each attempt is its own run.
    - **Retries:** a failure is retried once.
    - **A phase ends (H3)** after 2 failed attempts at the same note, when the strain proxy fires (H5), when the learner taps "That's enough" (always visible during sirens and sustains), or at the step limit.
-   - **H5 strain proxy** (Task 4): it only ends a phase and never pushes.
+   - **H5 strain proxy** (Task 4, D2a): it only ends a phase and never pushes.
+   - **Stale results:** `record()` ignores a result for any target other than the current step's. This covers a window that was still finishing when the learner tapped "That's enough", so it can't count against the first note of the next phase.
 
 After the test the app recommends the W4 cool-down (H6). Nothing in the analysis uses loudness to reward the learner (H9). `meanRmsDb` feeds only the strain proxy.
 
-The stepping lives in `createRangeProtocol` (Task 4). Until then the Task 3 fixture simulates it inline (R1): up from `speakingMidi` until 2 fails or +18, then down from `speakingMidi − 1` until 2 fails or −15.
+The stepping lives in `createRangeProtocol` (`src/domain/range/protocol.ts`, Task 4). The fixture test steps with `createRangeProtocol`, and `strained` comes from `strainFlag` with the session median from `medianRmsDb`. The inline simulation of Task 3 (R1) is gone.
+
+**Constants approved.** The `voice-coach` approved all the protocol constants (Task 4 Step 5). Notes carried to Task 7 (screens):
+- no step counter or progress bar during the sustains;
+- the siren copy says "as high as feels easy";
+- consider an unscored practice hold at `speakingMidi` before the first scored step;
+- "That's enough" in the down phase finishes the test and saves the result;
+- re-check σ ≤ 30 on the owner's first real range test.
 
 ### D2: Stable notes and sustain judging
 
@@ -56,7 +64,28 @@ The stepping lives in `createRangeProtocol` (Task 4). Until then the Task 3 fixt
   - σ ≤ 30 cents;
   - median within **±100 cents of the target, not octave-folded** (D5).
 
-  `meanRmsDb` is the mean frame rms (dB) over that run. With no run, `heldSec` is 0 and the other fields are null.
+  `heldSec`, `stableMidi` and `sdCents` describe that stable run. With no run, `heldSec` is 0 and the other two are null. `sdCents` (the stable-run σ) is used **only for success**.
+
+### D2a: H5 strain signals are window-level (R3 amended)
+
+**Finding.** The first review of Task 4 found H5 inert end to end:
+- σ came from the stable run, which can't exceed about 35 cents by construction (every frame is within ±50 cents of its median), so "σ > 40" could never hold;
+- the "≥ 3 consecutive fails" branch is unreachable, because the protocol ends a phase after 2.
+
+**Ruling** (controller, amending R3). `judgeSustain` also reports two window-level strain signals, with or without a stable note:
+- **Onset.** The onset is the start of the first voiced stretch lasting at least 50 ms, so earlier blips are ignored. Both signals cover the window's voiced frames from **200 ms after the onset**, leaving out the scoop in. With no such stretch, both are null.
+- **`meanRmsDb`:** the mean rms (dB) over those frames. It is untrimmed, and null if no frames remain.
+- **`windowSdCents`:** the root mean square deviation about the frames' median (lower middle element, as in D2) after dropping the largest **floor(5% · n)** squared deviations. It is null under 0.3 s of frames.
+  - The trim means an octave misread of about 21 ms, or a release droop, doesn't flag.
+  - Long scoops and late corrections are not exempted by rule, but the trim changes how they score (see Known limits).
+
+**`strainFlag`** (`src/domain/range/strain.ts`) uses `windowSdCents`. It fires within the 3 semitones at the phase's extreme when `meanRmsDb ≥ session median + 6 dB` **and** `windowSdCents > 40`, or after ≥ 3 consecutive fails at the note (a backstop).
+
+**Session median** (`medianRmsDb`, voice-coach ruling):
+- it covers **earlier sustains only**, from both phases;
+- it never includes the current sustain, because that would make the proxy less sensitive;
+- it never includes sirens;
+- silent sustains are skipped, and it is null when none remain.
 
 ### D3: Full range
 
@@ -205,12 +234,22 @@ The fixture results don't change, because comfortable already sits inside full t
 - **Single-frame dropouts split a run.** One unvoiced frame (2.7–2.9 ms at hop 128) inside a held note closes the run. A real 2 s hold with a dropout at 1.0 s becomes two 1.0 s runs and a miss. This did not happen at 20 dB SNR in the fixtures. Candidate fix: bridge gaps of 1–2 frames inside a run. Check with real recordings and the Task 4 strain and fail paths.
 - **The synthetic singer is idealised.**
   - Comfortable notes always succeed on the first try, and notes outside comfortable always fail twice. Retry-then-succeed is covered only by unit tests.
-  - There are no strain flags (Task 4).
+  - It never triggers the strain proxy (0 strained in every cell), so H5 is covered by unit tests only. Those include loud, wobbly synthetic audio through the real `PitchAnalyzer` and `PitchEngine`.
   - There are no octave-low answers inside the stepping, because those targets are never reached before the two-fail stop. They are covered by the separate octave-low fixture cases.
   - The timing is fixed: 0.3 s reaction, 0.3 s lead-in and tail around each siren, ±20-cent vibrato at 5.5 Hz, "oo" timbre.
   - Exact results on fixtures do not show accuracy on a real voice. The owner's first real range test is the real check.
 - **Male bands only.** A user whose range sits above C3–C5 gets "likely tenor" at best. Acceptable for the single-user MVP (§0 D1).
 - **Strain is a proxy** (§3.5 coach challenge): it can only end a phase early, never extend one.
+- **H5 thresholds are unproven on real voices.**
+  - The fixture singer's failing notes reach a window σ of 41.0–41.7 cents, just above 40. Only the +6 dB rule keeps them unflagged (their peak rise over the median is 2.1 / 1.3 dB).
+  - So a beginner who fails a note a little louder than usual could be flagged. That errs toward backing off, as §3.5 intends, but both thresholds (+6 dB, 40 cents) need checking on real recordings.
+  - **What the 5% trim does** (re-review). Here "flags" means window σ passes 40 cents; a flag also needs the +6 dB rise:
+    - a 600 ms scoop from 3 semitones below gives window σ ≈ 21 cents and does **not** flag. "Long scoops still count" only means they aren't exempted by rule;
+    - a late correction (starting 2 semitones low for 0.5 s) still flags, at σ ≈ 46 cents;
+    - random jitter with sd 45 cents no longer flags: it trims to σ ≈ 38 cents;
+    - a ±60-cent wobble flags, at σ ≈ 41.3 cents, just over the threshold.
+  - The 5% trim scales with length, so on a short hold a release droop is trimmed less (about 75 ms of a 1.5 s window).
+- **"Top 3 semitones" always holds live.** Targets only move outwards, so the phase extreme is always the current target, and H5 can end a phase at any step, even early in it. This errs toward backing off; the `voice-coach` was told.
 
 ## Evidence
 
@@ -219,9 +258,9 @@ The fixture results don't change, because comfortable already sits inside full t
 Setup:
 
 - 2 singers × {48 kHz, 44.1 kHz} × {clean, 20 dB pink noise};
-- 4 sirens and the inline stepping (R1), each run through a fresh `PitchAnalyzer` and `createPitchEngine()`;
+- 4 sirens, then stepping with `createRangeProtocol` and `strainFlag` (D1), each run through a fresh `PitchAnalyzer` and `createPitchEngine()`;
 - noise at 20 dB SNR relative to each run's RMS including silences, seeded per run. `addNoise` scales the noise to the **whole clip's** RMS, silences included. The SNR over the voiced part is therefore better than labelled: about **0.5 dB** better for sirens and up to about **3.7 dB** better for failed sustains (the most silence). The "20 dB" cells are about 20.5–23.7 dB voiced SNR. This is mild compared with the 10 dB cells of ADR-0002's matrix, but it should be read as such;
-- `strained: false` everywhere.
+- `strained` from `strainFlag`. The test asserts 0 strained in every cell. Every cell has 19 (baritone) or 20 (tenor) sustains, and both phases end by `two-fails`.
 
 Gates: full ±1, comfortable ±1, source `"sustains"`, and the expected `likely` type.
 
@@ -240,9 +279,9 @@ Distances are |comfortable midpoint − band centre| in semitones, in the order 
 
 Every cell is exact: 0 semitones of error at both ends of both ranges. The two octave-low cases (target 70, answered at 58, at 48 and 44.1 kHz) each give a miss with `stableMidi` rounding to 58 and a hold over 1.5 s.
 
-The table was re-run after both fix rounds (`49e7959`, `77d6026`, `a869784`) and is unchanged and exact in all 8 cells.
+The table was re-run after the Task 3 fix rounds (`49e7959`, `77d6026`, `a869784`) and after the Task 4 switch and its fix rounds (`7c392eb`, `4169a28`, `d8ef43d`). It is unchanged and exact in all 8 cells, with 0 strained.
 
-### Suite after fix round 2 (`a869784`)
+### Suite after Task 4 fix round 2 (`d8ef43d`)
 
-- `npm test`: 625/625 (612 at `d1be058`, 620 after fix round 1, then the longest-first segmentation tests);
+- `npm test`: 660/660 (612 at `d1be058`, 625 at `a869784`, then the Task 4 protocol, strain and window-signal tests);
 - lint, typecheck and Prettier: clean.
