@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { expect, test, type Page } from "@playwright/test";
-import { en } from "../../src/ui/i18n/en";
+import { en } from "../../src/i18n/en";
 
 // Each test gets a fresh browser context (fresh OPFS), so tests do not depend on order.
 // The second-tab test adds its own rows before opening the second tab.

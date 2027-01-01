@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { readFile } from "node:fs/promises";
-import { en } from "../../src/ui/i18n/en";
+import { en } from "../../src/i18n/en";
 // Brings the typed `window.__scai` global into scope.
 import type {} from "../../src/debug";
 

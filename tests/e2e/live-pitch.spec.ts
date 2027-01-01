@@ -1,6 +1,6 @@
 import { fileURLToPath } from "node:url";
 import { expect, test, type Page } from "@playwright/test";
-import { en } from "../../src/ui/i18n/en";
+import { en } from "../../src/i18n/en";
 import { skipFirstRun } from "./support/first-run";
 import { chromiumLaunchOptions } from "./support/launch";
 // Brings the typed `window.__scai` global into scope.
@@ -249,5 +249,18 @@ test.describe("saved mic settings (I3)", () => {
     await startButton(page).click();
     await expect(page.getByTestId("readout")).toContainText("A3", { timeout: 3000 });
     await expect(page.getByRole("alert")).toHaveCount(0);
+    // The learner is told, with a way to the mic check.
+    await expect(page.getByText(en.micFallbackNotice)).toBeVisible();
+    await expect(page.getByRole("link", { name: en.micFallbackLink })).toHaveAttribute(
+      "href",
+      "#/mic-check",
+    );
+  });
+
+  test("the saved mic shows no fallback notice", async ({ page }) => {
+    await skipFirstRun(page);
+    await startButton(page).click();
+    await expect(page.getByTestId("readout")).toContainText("A3", { timeout: 3000 });
+    await expect(page.getByText(en.micFallbackNotice)).toHaveCount(0);
   });
 });

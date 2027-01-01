@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 import { DbError } from "../../db/client";
 import { getAppDb, type AppDb } from "../../db/db-instance";
 import { WorkerSqliteDialect } from "../../db/kysely-dialect";
-import { en } from "../i18n/en";
+import { en } from "../../i18n/en";
 
 const t = en.dbSpike;
 const BACKUP_FILENAME = "singing-coach-backup.sqlite";

@@ -75,7 +75,10 @@ export interface Repo {
     markWarmupDone(id: number): Promise<void>;
     addVoicedSeconds(id: number, seconds: number): Promise<void>;
     end(id: number): Promise<void>;
-    /** `started_at` of the latest session, finished or not, that had a warm-up. */
+    /**
+     * When the latest completed warm-up ended (H2): the latest `started_at + duration_ms` of a
+     * W-card attempt in a session, finished or not, with `warmup_done = 1`; null if none.
+     */
     lastWarmupDoneAt(): Promise<string | null>;
   };
   attempts: {
@@ -97,6 +100,9 @@ export interface Repo {
 }
 
 const now = () => new Date().toISOString();
+
+/** The warm-up cards' exercise ids (spec §3.2 W1–W4). */
+const WARMUP_CARD_IDS = ["W1", "W2", "W3", "W4"] as const;
 
 /** The first 16 bytes of every SQLite database file. */
 const SQLITE_HEADER = "SQLite format 3\0";
@@ -239,13 +245,16 @@ export async function createSqliteRepo(
       },
       async lastWarmupDoneAt() {
         const row = await db
-          .selectFrom("session")
-          .select("started_at")
-          .where("warmup_done", "=", 1)
-          .orderBy("started_at", "desc")
+          .selectFrom("attempt")
+          .innerJoin("session", "session.id", "attempt.session_id")
+          .select(["attempt.started_at", "attempt.duration_ms"])
+          .where("session.warmup_done", "=", 1)
+          .where("attempt.exercise_id", "in", WARMUP_CARD_IDS)
+          .orderBy(sql`julianday(attempt.started_at) + attempt.duration_ms / 86400000.0`, "desc")
           .limit(1)
           .executeTakeFirst();
-        return row?.started_at ?? null;
+        if (!row) return null;
+        return new Date(Date.parse(row.started_at) + row.duration_ms).toISOString();
       },
     },
 

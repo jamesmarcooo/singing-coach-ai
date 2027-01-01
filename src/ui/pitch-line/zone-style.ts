@@ -1,5 +1,5 @@
 import type { FeedbackZone } from "../../domain/pitch/feedback";
-import { en } from "../i18n/en";
+import { en } from "../../i18n/en";
 
 /** Zone colours (§3.4): green, amber with an arrow, soft blue. Never red. */
 export const ZONE_STYLE: Record<FeedbackZone, { color: string; arrow: string }> = {

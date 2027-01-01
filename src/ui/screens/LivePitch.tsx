@@ -4,7 +4,8 @@ import { audioEngine } from "../../audio/engine-instance";
 import { MicError, StartCancelledError, type MicErrorKind } from "../../audio/types";
 import { feedbackZone, type FeedbackZone } from "../../domain/pitch/feedback";
 import { noteName } from "../../domain/pitch/notes";
-import { en } from "../i18n/en";
+import { en } from "../../i18n/en";
+import { MicFallbackNotice, useMicFellBack } from "../mic-fallback";
 import { FrameRing, frameRingCapacity } from "../pitch-line/frame-ring";
 import { HISTORY_SEC, PitchLine } from "../pitch-line/PitchLine";
 import { readoutView, type LastVoiced } from "../pitch-line/readout";
@@ -39,6 +40,7 @@ export function LivePitch({ engine = audioEngine }: { engine?: AudioEngine }) {
   const [error, setError] = useState<MicErrorKind | null>(null);
   const [target, setTarget] = useState(DEFAULT_TARGET);
   const [reading, setReading] = useState<Reading>(null);
+  const fellBack = useMicFellBack(engine);
   const startedHere = useRef(false);
   const lastVoiced = useRef<LastVoiced | null>(null);
   /** performance.now() when the last frame arrived (ADR-0002 F-2 staleness rule). */
@@ -202,6 +204,7 @@ export function LivePitch({ engine = audioEngine }: { engine?: AudioEngine }) {
         )}
       </div>
 
+      <MicFallbackNotice fellBack={fellBack} />
       {error && <p role="alert">{MIC_MESSAGE[error]}</p>}
 
       <button

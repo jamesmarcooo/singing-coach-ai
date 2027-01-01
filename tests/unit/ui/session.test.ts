@@ -136,6 +136,22 @@ describe("session store", () => {
     expect(sessions.addVoicedSeconds).not.toHaveBeenCalled();
   });
 
+  it("flush writes the voiced seconds now and keeps the session open", async () => {
+    const engine = fakeEngine(48000);
+    const store = createSessionStore(engine);
+    const { repo, sessions, voiced } = fakeRepo();
+    await store.flush(); // nothing open: no-op
+    await store.begin(repo, "L0");
+    engine.emit(375, true);
+    await store.flush();
+    expect(voiced.get(1)).toBeCloseTo(1, 9);
+    expect(store.getSnapshot()).toBe(1);
+    expect(sessions.end).not.toHaveBeenCalled();
+    // Nothing left for the timer to write.
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(sessions.addVoicedSeconds).toHaveBeenCalledTimes(1);
+  });
+
   it("finish flushes the rest, ends the session and clears the store", async () => {
     const engine = fakeEngine(48000);
     const store = createSessionStore(engine);

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { discriminationWords, matchSummary } from "../../../src/domain/exercises/baseline-copy";
-import { en } from "../../../src/ui/i18n/en";
+import { en } from "../../../src/i18n/en";
 
 describe("discriminationWords", () => {
   it.each([

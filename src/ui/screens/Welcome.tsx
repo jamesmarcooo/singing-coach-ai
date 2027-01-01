@@ -1,4 +1,4 @@
-import { en } from "../i18n/en";
+import { en } from "../../i18n/en";
 import { navigate } from "../navigate";
 
 /** Renders `*word*` as emphasis. */

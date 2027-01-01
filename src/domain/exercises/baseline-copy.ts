@@ -2,7 +2,7 @@
  * Plain-words wording of the first-run baseline result (spec §3.4: no cents in the main copy; name
  * what went right first). Pure; the text itself lives in `en`.
  */
-import { en } from "../../ui/i18n/en";
+import { en } from "../../i18n/en";
 
 /** The listening-check threshold in plain words. */
 export function discriminationWords(cents: number): string {

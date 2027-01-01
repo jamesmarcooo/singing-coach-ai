@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ChangeEvent } from "react";
 import { BackupError } from "../../db/backup-error";
 import type { Settings as StoredSettings } from "../../db/repo";
-import { en } from "../i18n/en";
+import { en } from "../../i18n/en";
 import { useRepo } from "../RepoProvider";
 
 type Timbre = NonNullable<StoredSettings["timbre"]>;

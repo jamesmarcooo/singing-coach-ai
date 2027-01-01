@@ -3,7 +3,7 @@ import { createContext, useContext, useEffect, useState, type ReactNode } from "
 import { DbError } from "../db/client";
 import { getAppDb } from "../db/db-instance";
 import type { Repo } from "../db/repo";
-import { en } from "./i18n/en";
+import { en } from "../i18n/en";
 
 const RepoContext = createContext<Repo | null>(null);
 

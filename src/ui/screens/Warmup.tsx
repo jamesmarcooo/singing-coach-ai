@@ -5,7 +5,8 @@ import { MicError, StartCancelledError, type MicErrorKind } from "../../audio/ty
 import { isFastMode } from "../../debug";
 import type { WarmupId } from "../../domain/exercises/types";
 import { WARMUPS, warmupComplete } from "../../domain/exercises/warmups";
-import { en } from "../i18n/en";
+import { en } from "../../i18n/en";
+import { MicFallbackNotice, useMicFellBack } from "../mic-fallback";
 import { navigate } from "../navigate";
 import { FrameRing, frameRingCapacity } from "../pitch-line/frame-ring";
 import { HISTORY_SEC, PitchLine } from "../pitch-line/PitchLine";
@@ -15,8 +16,11 @@ import { useSession } from "../session";
 import { createSessionOwnership } from "../session-ownership";
 import { readSavedMic, startEngineWithSavedMic, type SavedMic } from "../start-engine";
 
-/** Where the flow goes next; the engine and the session carry on there (plan Task 9). */
-const NEXT_ROUTE = "#/baseline";
+/**
+ * Where the first-run flow goes next; the engine and the session carry on there (Week 2 plan
+ * Task 9). The range test's warm-up (`#/warmup/range`) goes to `#/range` instead.
+ */
+const NEXT_ROUTE: `#/${string}` = "#/baseline";
 /** Sizes the frame ring until the engine reports its real rate (resized on every start). */
 const ASSUMED_SAMPLE_RATE = 48000;
 /** How often the countdown is updated. */
@@ -43,7 +47,14 @@ function splitCard(text: string): { title: string | null; instruction: string } 
  * is completed when its countdown runs out; completing W1, W2 and W4 marks the session's warm-up
  * as done (H2). "Skip warm-up" asks once (H1). Nothing here is scored.
  */
-export function Warmup({ engine = audioEngine }: { engine?: AudioEngine }) {
+export function Warmup({
+  engine = audioEngine,
+  next: nextRoute = NEXT_ROUTE,
+}: {
+  engine?: AudioEngine;
+  /** Where to go when the warm-up is done or skipped. */
+  next?: `#/${string}`;
+}) {
   const repo = useRepo();
   const { sessionId, begin, finish } = useSession();
   const [fast] = useState(() => isFastMode());
@@ -52,6 +63,9 @@ export function Warmup({ engine = audioEngine }: { engine?: AudioEngine }) {
   const [starting, setStarting] = useState(false);
   const [error, setError] = useState<MicErrorKind | null>(null);
   const [saveFailed, setSaveFailed] = useState(false);
+  /** Opening the session or marking the warm-up done failed: stop under the "reload" alert. */
+  const [dbFailed, setDbFailed] = useState(false);
+  const fellBack = useMicFellBack(engine);
   const [index, setIndex] = useState(0);
   const [completed, setCompleted] = useState<ReadonlySet<WarmupId>>(() => new Set());
   const [secondsLeft, setSecondsLeft] = useState<number | null>(null);
@@ -73,7 +87,7 @@ export function Warmup({ engine = audioEngine }: { engine?: AudioEngine }) {
   const durationMs = def ? (fast ? FAST_CARD_SEC : def.durationSec) * 1000 : 0;
   const cardDone = def !== undefined && completed.has(def.id);
   /** The countdown runs only while the mic is live and the session is open. */
-  const live = engineRunning && sessionId !== null && !finished && !endConfirm;
+  const live = engineRunning && sessionId !== null && !finished && !endConfirm && !dbFailed;
 
   useEffect(() => {
     let active = true;
@@ -104,26 +118,42 @@ export function Warmup({ engine = audioEngine }: { engine?: AudioEngine }) {
     [engine, ring],
   );
 
-  // Once the mic is live, open the session (or join the one already open).
+  // Once the mic is live, open the session (or join the one already open). A failed open is
+  // retried once before the "reload" alert, since H2 relies on this session.
   useEffect(() => {
-    if (!engineRunning || sessionId !== null || finished) return;
+    if (!engineRunning || sessionId !== null || finished || dbFailed) return;
     let active = true;
     // Not begun if the screen was left (or the mic lost) while the profile was being read.
-    const beginning = repo.profile.get().then((p) => (active ? begin(p?.level ?? "L0") : null));
+    const open = async (): Promise<number | null> => {
+      const level = (await repo.profile.get())?.level ?? "L0";
+      return active ? begin(level) : null;
+    };
+    const beginning = open().catch(open);
     ownership.track(beginning);
     beginning.catch(() => {
-      if (active) setSaveFailed(true);
+      if (active) setDbFailed(true);
     });
     return () => {
       active = false;
     };
-  }, [engineRunning, sessionId, finished, repo, begin, ownership]);
+  }, [engineRunning, sessionId, finished, dbFailed, repo, begin, ownership]);
 
-  // Leaving for anywhere but the baseline stops the mic this screen opened and ends the session it
-  // began. A session begun elsewhere (or a dev StrictMode remount) is left alone.
+  // Under the "reload" alert, nothing more happens here: stop the mic this screen opened and end
+  // the session it began (best effort).
+  useEffect(() => {
+    if (!dbFailed) return;
+    if (startedHere.current) {
+      startedHere.current = false;
+      engine.stop().catch(() => {});
+    }
+    ownership.release(finish);
+  }, [dbFailed, engine, finish, ownership]);
+
+  // Leaving for anywhere but the next route stops the mic this screen opened and ends the session
+  // it began. A session begun elsewhere (or a dev StrictMode remount) is left alone.
   useEffect(
     () => () => {
-      if (window.location.hash === NEXT_ROUTE) return;
+      if (window.location.hash === nextRoute) return;
       if (startedHere.current) {
         startedHere.current = false;
         engine.stop().catch(() => {});
@@ -131,7 +161,7 @@ export function Warmup({ engine = audioEngine }: { engine?: AudioEngine }) {
       // Waits for a begin still in flight, so a session opened as the screen is left still ends.
       ownership.release(finish);
     },
-    [engine, finish, ownership],
+    [engine, finish, ownership, nextRoute],
   );
 
   const completeCard = useCallback(() => {
@@ -206,13 +236,15 @@ export function Warmup({ engine = audioEngine }: { engine?: AudioEngine }) {
     setFinished(true);
     await Promise.allSettled(saves.current);
     if (sessionId === null) {
-      navigate(NEXT_ROUTE);
+      navigate(nextRoute);
       return;
     }
     try {
       await repo.sessions.markWarmupDone(sessionId);
     } catch {
-      setSaveFailed(true);
+      // Not recorded, so "warm-up done" would be untrue (H2 would still lock the range test).
+      setDbFailed(true);
+      return;
     }
     setIndex(next);
   }
@@ -220,7 +252,7 @@ export function Warmup({ engine = audioEngine }: { engine?: AudioEngine }) {
   function skipWarmup() {
     setConfirmingSkip(false);
     setEndConfirm(false);
-    navigate(NEXT_ROUTE);
+    navigate(nextRoute);
   }
 
   function keepWarmingUp() {
@@ -230,6 +262,15 @@ export function Warmup({ engine = audioEngine }: { engine?: AudioEngine }) {
     // Back to the first required card not done yet, its countdown from the start.
     const first = WARMUPS.findIndex((w) => !w.optional && !completed.has(w.id));
     showCard(first < 0 ? 0 : first);
+  }
+
+  if (dbFailed) {
+    return (
+      <section>
+        <h2>{en.warmupTitle}</h2>
+        <p role="alert">{en.dbError}</p>
+      </section>
+    );
   }
 
   const card = def ? splitCard(en.warmups[def.titleKey]) : null;
@@ -283,13 +324,14 @@ export function Warmup({ engine = audioEngine }: { engine?: AudioEngine }) {
         finished && (
           <div className="card">
             <p>{en.warmupDone}</p>
-            <button type="button" onClick={() => navigate(NEXT_ROUTE)}>
+            <button type="button" onClick={() => navigate(nextRoute)}>
               {en.continue}
             </button>
           </div>
         )
       )}
 
+      {engineRunning && <MicFallbackNotice fellBack={fellBack} />}
       {error && <p role="alert">{MIC_MESSAGE[error]}</p>}
       {saveFailed && <p role="alert">{en.settingsFailed}</p>}
 

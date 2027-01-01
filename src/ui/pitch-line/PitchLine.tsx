@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import { en } from "../i18n/en";
+import { en } from "../../i18n/en";
 import type { FrameRing } from "./frame-ring";
 import { clampedLatestT, layoutPitchLine, viewRange } from "./layout";
 

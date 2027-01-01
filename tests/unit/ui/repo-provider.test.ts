@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { DbError } from "../../../src/db/client";
-import { en } from "../../../src/ui/i18n/en";
+import { en } from "../../../src/i18n/en";
 import { openErrorMessage } from "../../../src/ui/RepoProvider";
 
 describe("RepoProvider openErrorMessage", () => {

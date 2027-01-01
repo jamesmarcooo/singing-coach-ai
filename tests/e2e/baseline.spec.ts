@@ -1,7 +1,7 @@
 import { fileURLToPath } from "node:url";
 import { chromium, expect, test, type Page } from "@playwright/test";
 import { matchSummary } from "../../src/domain/exercises/baseline-copy";
-import { en } from "../../src/ui/i18n/en";
+import { en } from "../../src/i18n/en";
 import { chromiumLaunchOptions } from "./support/launch";
 // Brings the typed `window.__scai` global into scope.
 import type {} from "../../src/debug";
@@ -305,6 +305,44 @@ test.describe("with a constant A3 voice (224 Hz)", () => {
   });
 });
 
+test.describe("the listening game runs without the mic", () => {
+  test("no voiced time during the listening game", async ({ page }) => {
+    test.setTimeout(120_000);
+    await openBaseline(page);
+    await button(page, en.start).click();
+    await expect(page.getByText(en.pairIntro)).toBeVisible({ timeout: 30_000 });
+    // The mic is off before the intro, and what was sung has been written.
+    expect(await page.evaluate(() => window.__scai!.engine.running)).toBe(false);
+    const voiced = async () =>
+      Number((await sql(page, "SELECT voiced_seconds FROM session"))[0]?.voiced_seconds);
+    const before = await voiced();
+    expect(before).toBeGreaterThan(0.5);
+    // Longer than a voiced-time flush (5 s): talking over the intro would be written by now.
+    await page.waitForTimeout(6000);
+    expect(await voiced()).toBe(before);
+    // No Start or Try again for the mic while the game runs.
+    await button(page, en.start).click();
+    await expect(button(page, en.tryAgain)).toHaveCount(0);
+    await answerFirstUntilResult(page);
+    await expect(page.getByRole("heading", { name: en.resultHeadline })).toBeVisible();
+    expect(await voiced()).toBe(before);
+    expect(await sql(page, "SELECT id FROM baseline")).toHaveLength(1);
+  });
+});
+
+test("fallback notice in the baseline", async ({ page }) => {
+  await openBaseline(page);
+  await page.evaluate(async () => {
+    await window.__scai!.repo!.settings.set("micDeviceId", "no-such-mic");
+    window.location.hash = "#/settings";
+  });
+  await expect(page.getByRole("heading", { name: en.settingsTitle })).toBeVisible();
+  await page.evaluate(() => (window.location.hash = "#/baseline"));
+  await button(page, en.start).click();
+  await expect(page.getByText(en.baselineHum)).toBeVisible();
+  await expect(page.getByText(en.micFallbackNotice)).toBeVisible();
+});
+
 test.describe("a failed write turns the mic off", () => {
   test("opening the session fails", async ({ page }) => {
     await openBaseline(page);
@@ -440,6 +478,9 @@ test.describe("result screen", () => {
         discriminationThresholdCents: 37.6,
       });
       await repo.sessions.end(id);
+      // The baseline marks the first run done; without it "Go to practice" would be sent to the
+      // welcome screen (this failed on main too).
+      await repo.settings.set("firstRunDoneAt", new Date().toISOString());
       window.location.hash = "#/baseline/result";
     });
 

@@ -1,4 +1,4 @@
-import type { en } from "../../ui/i18n/en";
+import type { en } from "../../i18n/en";
 
 export type WarmupId = "W1" | "W2" | "W3" | "W4";
 
