@@ -8,7 +8,7 @@
  * otherwise "between X and Y" (the two nearest, nearest first; ties keep bass, baritone, tenor
  * order). No type when the comfortable range is narrower than 5 semitones.
  */
-import type { MidiRange } from "./analyse";
+import type { MidiRange, RangeAnalysis } from "./analyse";
 
 export type VoiceTypeId = "bass" | "baritone" | "tenor";
 
@@ -48,4 +48,16 @@ export function guessVoiceType(
     return { kind: "likely", type: first, distances };
   }
   return { kind: "between", types: [first, second], distances };
+}
+
+/**
+ * The voice type to claim from a range test. Only a comfortable range measured from sustains
+ * supports one: with thin data the fallback comfortable-range rule applies and no voice type is
+ * claimed (Week 3 plan, Task 3).
+ */
+export function voiceTypeFor(
+  analysis: RangeAnalysis,
+): VoiceTypeGuess & { distances: Record<VoiceTypeId, number> | null } {
+  if (analysis.comfortableSource !== "sustains") return { kind: "none", distances: null };
+  return guessVoiceType(analysis.comfortable);
 }

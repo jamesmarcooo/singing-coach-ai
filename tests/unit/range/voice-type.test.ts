@@ -1,5 +1,9 @@
 import { describe, expect, test } from "vitest";
-import { guessVoiceType, VOICE_BAND_CENTRES } from "../../../src/domain/range/voice-type";
+import {
+  guessVoiceType,
+  VOICE_BAND_CENTRES,
+  voiceTypeFor,
+} from "../../../src/domain/range/voice-type";
 
 describe("guessVoiceType", () => {
   test("band centres", () => {
@@ -51,5 +55,30 @@ describe("guessVoiceType", () => {
 
   test("no comfortable range → none, no distances", () => {
     expect(guessVoiceType(null)).toEqual({ kind: "none", distances: null });
+  });
+});
+
+describe("voiceTypeFor", () => {
+  const comfortable = { low: 48, high: 62 };
+  const full = { low: 43, high: 66 };
+
+  test("a comfortable range from sustains gets the guess for it", () => {
+    expect(voiceTypeFor({ full, comfortable, comfortableSource: "sustains" })).toEqual(
+      guessVoiceType(comfortable),
+    );
+  });
+
+  test("thin data (the fallback rule) claims no voice type", () => {
+    expect(voiceTypeFor({ full, comfortable, comfortableSource: "fallback" })).toEqual({
+      kind: "none",
+      distances: null,
+    });
+  });
+
+  test("no range at all claims no voice type", () => {
+    expect(voiceTypeFor({ full: null, comfortable: null, comfortableSource: null })).toEqual({
+      kind: "none",
+      distances: null,
+    });
   });
 });

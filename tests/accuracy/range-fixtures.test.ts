@@ -1,7 +1,7 @@
 /**
  * Range test on synthetic singers (Week 3 exit criterion: "range test on fixtures yields expected
  * ranges"). Each siren and each sustain attempt is its own run through a fresh PitchAnalyzer and
- * PitchEngine (default options), in 128-sample blocks, then `analyseRange` and `guessVoiceType`.
+ * PitchEngine (default options), in 128-sample blocks, then `analyseRange` and `voiceTypeFor`.
  *
  * The stepping is the real `createRangeProtocol`; `strained` comes from `strainFlag` against the
  * median rms (`medianRmsDb`) of the sustains before this one. Each sustain window is 3.5 s; the singer starts
@@ -22,7 +22,7 @@ import {
   type SustainResult,
 } from "../../src/domain/range/stable";
 import { medianRmsDb, strainFlag } from "../../src/domain/range/strain";
-import { guessVoiceType, type VoiceTypeId } from "../../src/domain/range/voice-type";
+import { type VoiceTypeId, voiceTypeFor } from "../../src/domain/range/voice-type";
 import { type SingerSpec, sirenAudio, sustainAudio } from "../support/singer";
 import { addNoise, concat, silence } from "../support/signals";
 
@@ -76,7 +76,7 @@ type Outcome = {
   stable: StableNote[];
   sustains: SustainResult[];
   endedBy: string[];
-  voice: ReturnType<typeof guessVoiceType>;
+  voice: ReturnType<typeof voiceTypeFor>;
 };
 
 function runTest(singer: Singer, sampleRate: number, snrDb: number | null): Outcome {
@@ -119,7 +119,7 @@ function runTest(singer: Singer, sampleRate: number, snrDb: number | null): Outc
   const { endedBy } = protocol.current() as Extract<ProtocolStep, { phase: "done" }>;
 
   const analysis = analyseRange(stable, sustains);
-  return { analysis, stable, sustains, endedBy, voice: guessVoiceType(analysis.comfortable) };
+  return { analysis, stable, sustains, endedBy, voice: voiceTypeFor(analysis) };
 }
 
 const fmt = (r: MidiRange | null) => (r === null ? "none" : `${r.low}–${r.high}`);
