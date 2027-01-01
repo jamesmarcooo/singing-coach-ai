@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { en } from "../../src/i18n/en";
+import { seedRange } from "./support/range";
 // Brings the typed `window.__scai` global into scope.
 import type {} from "../../src/debug";
 
@@ -14,6 +15,8 @@ const ROUTES = [
   "#/warmup",
   "#/baseline",
   "#/baseline/result",
+  "#/range",
+  "#/range/result",
   "#/spike/db",
 ] as const;
 
@@ -108,12 +111,19 @@ test("second tab of the app shows locked message", async ({ page, context }) => 
   await expect(heading(page, en.micCheckTitle)).toBeVisible();
 });
 
-/** Elements whose text or background colour looks red: R > 180 with G < 100 and B < 100. */
+/**
+ * Elements whose text or background colour (for SVG also fill or stroke) looks red: R > 180 with
+ * G < 100 and B < 100.
+ */
 function redElements(page: Page) {
   return page.evaluate(() =>
     [...document.querySelectorAll("*")].flatMap((el) => {
       const style = getComputedStyle(el);
-      return [style.color, style.backgroundColor].flatMap((value) => {
+      const values = [style.color, style.backgroundColor];
+      if (el instanceof SVGElement) {
+        values.push(...[style.fill, style.stroke].filter((v) => v !== "none"));
+      }
+      return values.flatMap((value) => {
         const m = /^rgba?\((\d+), (\d+), (\d+)(?:, ([\d.]+))?\)$/.exec(value);
         if (!m) return [`${el.tagName}: unparsed colour ${value}`];
         if (m[4] === "0") return [];
@@ -138,10 +148,14 @@ test("no red", async ({ page }) => {
     "#/warmup": () => expect(heading(page, en.warmupTitle)).toBeVisible(),
     "#/baseline": () => expect(heading(page, en.baselineTitle)).toBeVisible(),
     "#/baseline/result": () => expect(heading(page, en.baselineResultTitle)).toBeVisible(),
+    "#/range": () => expect(heading(page, en.rangeTitle)).toBeVisible(),
+    // With a saved range, so the keyboard strip's SVG colours are checked too.
+    "#/range/result": () => expect(page.locator(".keyboard-strip")).toBeVisible(),
     "#/spike/db": () => expect(page.getByText(en.dbSpike.exportBackup)).toBeVisible(),
   };
   // Home and practice need the first run to be done.
   await markFirstRunDone(page);
+  await seedRange(page);
 
   for (const route of ROUTES) {
     await page.evaluate((hash) => {

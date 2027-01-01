@@ -4,9 +4,9 @@ import { keyboardLayout, type KeyCell } from "./layout";
 const WHITE_HEIGHT = 100;
 const BLACK_HEIGHT = 62;
 /** Label baselines: white keys on the first line, black keys on a second, so they never collide. */
-const WHITE_LABEL_Y = 116;
-const BLACK_LABEL_Y = 131;
-const HEIGHT = 136;
+const WHITE_LABEL_Y = 117;
+const BLACK_LABEL_Y = 135;
+const HEIGHT = 140;
 /** The faintest a banded key gets from heat, so its band colour still shows. */
 const HEAT_FLOOR = 0.4;
 

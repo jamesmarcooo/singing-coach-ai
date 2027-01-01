@@ -198,18 +198,35 @@ export const en = {
   rangeSeeRange: "See your range",
   /** Range result and the Home entry (Week 3 plan Task 8). */
   rangeResultTitle: "Your range today",
-  rangeComfortableLine: (a: string, b: string) => `Your comfortable notes today: ${a} to ${b}.`,
-  rangeFullLine: (a: string, b: string) => `You reached from ${a} to ${b}.`,
-  voiceLikely: (type: string) => `Your voice sounds most like a ${type}.`,
-  voiceBetween: (a: string, b: string) => `Your voice sits between ${a} and ${b}.`,
+  /** For a result from an earlier day (E11). */
+  rangeResultTitlePast: "Your latest range",
+  rangeComfortableLine: (a: string, b: string) =>
+    a === b
+      ? `Your comfortable notes today: around ${a}.`
+      : `Your comfortable notes today: ${a} to ${b}.`,
+  /** The fallback comfortable range is our estimate, not measured held notes. */
+  rangeComfortableEstimate: (a: string, b: string) =>
+    a === b
+      ? `A first guess at your comfortable notes: around ${a}.`
+      : `A first guess at your comfortable notes: ${a} to ${b}.`,
+  rangeFullLine: (a: string, b: string) => `The notes you reached: ${a} to ${b}.`,
+  voiceLikely: (type: string) => `Your comfortable notes fit a ${type} voice best.`,
+  voiceBetween: (a: string, b: string) =>
+    `Your comfortable notes fit somewhere between a ${a} and a ${b} voice.`,
   voiceNone: "We'll be able to guess your voice type after a bit more singing.",
   voiceTypeNames: { bass: "bass", baritone: "baritone", tenor: "tenor" },
+  /** With a full range but too few held notes. */
   rangeNeedMore:
-    "We didn't catch enough held notes this time. That's fine: next time, try holding each note a little longer.",
+    "Your singing gave us a first picture of your range. Next time, hold each note a little longer and we'll fine-tune it.",
+  /** With no range at all. */
+  rangeNoneYet:
+    "We didn't hear enough singing to map your range this time. That's common, and it's no problem. Next time, sit close to the mic and sing each note gently, at your easy speaking volume.",
   rangeSnapshot: "Your range grows with training. This is today's snapshot.",
+  rangeSnapshotFrom: (date: string) =>
+    `Your range grows with training. This snapshot is from ${date}.`,
   rangeUsedFor:
-    "We'll use this to choose exercises and songs that suit your voice. It stays on this device.",
-  /** H7 (spec §3.5): shown with rangeSnapshot. */
+    "We'll use this to pick exercises and songs that fit your voice. It's saved only on this device.",
+  /** H7 (spec §3.5): on the range result. */
   rangeH7:
     "If singing hurts, stop. Hoarseness that lasts more than 2 weeks is worth checking with a doctor (ENT).",
   /** Aria-label of the keyboard strip. */
@@ -222,9 +239,12 @@ export const en = {
   rangeMidiComfortable: (low: number, high: number) =>
     `Comfortable range in MIDI numbers: ${low} to ${high}`,
   homeFindRange: "Find your range (about 5 minutes)",
-  homeComfortableLine: (a: string, b: string) => `Your comfortable notes: ${a} to ${b}.`,
+  homeComfortableLine: (a: string, b: string) =>
+    a === b
+      ? `Your comfortable notes from your last range check: around ${a}.`
+      : `Your comfortable notes from your last range check: ${a} to ${b}.`,
   homeSeeRange: "See my range",
-  homeRedoRange: "Redo the range test",
+  homeRedoRange: "Check my range again",
   dbSpike: {
     title: "Storage spike",
     crossOriginIsolated: (value: boolean) => `crossOriginIsolated: ${String(value)}`,

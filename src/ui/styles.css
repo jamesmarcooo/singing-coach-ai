@@ -160,6 +160,13 @@ a {
   text-anchor: middle;
 }
 
+/* The strip scales with the page: bigger label units keep them readable on a phone. */
+@media (max-width: 480px) {
+  .keyboard-strip text {
+    font-size: 16px;
+  }
+}
+
 .keyboard-strip .key {
   stroke: var(--strip-edge);
   stroke-width: 1;
