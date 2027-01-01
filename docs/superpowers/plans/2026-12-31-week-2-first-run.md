@@ -459,14 +459,14 @@
   - `warmupTitle` "Warm-up"; `warmupSkip` "Skip warm-up"; `warmupSkipConfirm` "Voices like a warm-up. Skip anyway?"
   - `warmupNext` "Next"; `warmupSkipOne` "Skip this one"; `warmupDone` "Nice: your voice is warmed up."
 
-- [ ] **Step 1: Write the failing tests.**
+- [x] **Step 1: Write the failing tests.**
   - Unit: `warmups.json` validates against `WarmupDef`; durations sum to 165 s; W3 is optional.
   - E2E (debug `?debug=1&fast=1` shortens every card to 1 s):
     - `completing warm-up records it`: start the session → finish all cards → `sessions.lastWarmupDoneAt()` is not null; 3 or 4 attempts are recorded; the next route is `#/baseline`.
     - `skip asks once`: Skip warm-up → confirm text visible → "Skip anyway" → `#/baseline`, with no warm-up recorded.
     - `voiced time accumulates`: with `tone-224hz.wav`, after the W1 card, `session.voiced_seconds` > 0.5.
-- [ ] **Step 2: Run the tests.** Expected: FAIL. **Step 3: Implement.** **Step 4: Run the tests.** Expected: PASS.
-- [ ] **Step 5: Voice-coach review** (copy, durations, order). **Step 6: Commit.** `git commit -m "Add warm-up flow with session lifecycle and voiced-time tracking"`
+- [x] **Step 2: Run the tests.** Expected: FAIL. **Step 3: Implement.** **Step 4: Run the tests.** Expected: PASS.
+- [x] **Step 5: Voice-coach review** (copy, durations, order). **Step 6: Commit.** `git commit -m "Add warm-up flow with session lifecycle and voiced-time tracking"`
 
 ---
 
