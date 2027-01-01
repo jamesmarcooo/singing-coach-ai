@@ -594,4 +594,5 @@ Where these notes and the task text above disagree, the notes record what was de
 - [x] J1 works end to end on `localhost`, with copy approved by `voice-coach` (Task 10).
 - [x] Baseline stored; export/import round-trips; DB migrations v1 with contract tests (Tasks 1, 2, 4, 9).
 - [x] The Week 1 gates (accuracy, latency) still pass.
-- [ ] **Owner check:** do the first run on your own laptop with your voice, and tell us how the result screen felt.
+- [x] **Owner check:** do the first run on your own laptop with your voice, and tell us how the result screen felt.
+  - Owner, after the first run on their own laptop: "it feels good and i just hope that the data there will be used personally for me to improve". Keep this goal in mind: the data stays on-device and exists to personalise the learner's own training.
