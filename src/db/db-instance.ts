@@ -22,6 +22,18 @@ async function openAppDb(): Promise<AppDb> {
   return { client, repo, info };
 }
 
+/**
+ * Debug/e2e only (`window.__scai.sql`): raw SQL on the tab's database, returning the rows, so tests
+ * can check stored rows the Repo has no getter for. App code uses the Repo.
+ */
+export async function debugQuery(
+  query: string,
+  params?: readonly unknown[],
+): Promise<Record<string, unknown>[]> {
+  const { client } = await getAppDb();
+  return (await client.query(query, params)).rows;
+}
+
 /** Opens and migrates on the first call; later calls get the same promise, failed or not. */
 export function getAppDb(): Promise<AppDb> {
   return (appDb ??= openAppDb());

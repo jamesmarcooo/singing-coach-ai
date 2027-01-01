@@ -55,9 +55,13 @@ export function Warmup({ engine = audioEngine }: { engine?: AudioEngine }) {
   const [secondsLeft, setSecondsLeft] = useState<number | null>(null);
   const [confirmingSkip, setConfirmingSkip] = useState(false);
   const [finished, setFinished] = useState(false);
+  /** H1: the last card was left with the warm-up incomplete; the skip question is showing. */
+  const [endConfirm, setEndConfirm] = useState(false);
   const [savedRead, setSavedRead] = useState(false);
   const saved = useRef<SavedMic | null>(null);
   const startedHere = useRef(false);
+  /** The session this screen began, the only one its leave-cleanup may end. */
+  const begunHere = useRef<number | null>(null);
   /** Time the current card has run, in ms, and when it first started. */
   const elapsedMs = useRef(0);
   const cardStartedAt = useRef<string | null>(null);
@@ -67,7 +71,7 @@ export function Warmup({ engine = audioEngine }: { engine?: AudioEngine }) {
   const durationMs = def ? (fast ? FAST_CARD_SEC : def.durationSec) * 1000 : 0;
   const cardDone = def !== undefined && completed.has(def.id);
   /** The countdown runs only while the mic is live and the session is open. */
-  const live = engineRunning && sessionId !== null && !finished;
+  const live = engineRunning && sessionId !== null && !finished && !endConfirm;
 
   useEffect(() => {
     let active = true;
@@ -106,6 +110,9 @@ export function Warmup({ engine = audioEngine }: { engine?: AudioEngine }) {
     repo.profile
       .get()
       .then((p) => begin(p?.level ?? "L0"))
+      .then((id) => {
+        begunHere.current = id;
+      })
       .catch(() => {
         if (active) setSaveFailed(true);
       });
@@ -114,7 +121,8 @@ export function Warmup({ engine = audioEngine }: { engine?: AudioEngine }) {
     };
   }, [engineRunning, sessionId, finished, repo, begin]);
 
-  // Leaving for anywhere but the baseline stops the mic this screen opened and ends the session.
+  // Leaving for anywhere but the baseline stops the mic this screen opened and ends the session it
+  // began. A session begun elsewhere (or a dev StrictMode remount) is left alone.
   useEffect(
     () => () => {
       if (window.location.hash === NEXT_ROUTE) return;
@@ -122,7 +130,9 @@ export function Warmup({ engine = audioEngine }: { engine?: AudioEngine }) {
         startedHere.current = false;
         engine.stop().catch(() => {});
       }
-      finish().catch(() => {});
+      const own = begunHere.current;
+      begunHere.current = null;
+      if (own !== null) finish(own).catch(() => {});
     },
     [engine, finish],
   );
@@ -178,18 +188,27 @@ export function Warmup({ engine = audioEngine }: { engine?: AudioEngine }) {
     }
   }
 
-  async function advance() {
-    const next = index + 1;
+  function showCard(i: number) {
     elapsedMs.current = 0;
     cardStartedAt.current = null;
     setSecondsLeft(null);
+    setIndex(i);
+  }
+
+  async function advance() {
+    const next = index + 1;
     if (next < WARMUPS.length) {
-      setIndex(next);
+      showCard(next);
+      return;
+    }
+    if (!warmupComplete(WARMUPS, completed)) {
+      // H1: skipping the required cards one by one asks the same question as "Skip warm-up".
+      setEndConfirm(true);
       return;
     }
     setFinished(true);
     await Promise.allSettled(saves.current);
-    if (!warmupComplete(WARMUPS, completed) || sessionId === null) {
+    if (sessionId === null) {
       navigate(NEXT_ROUTE);
       return;
     }
@@ -203,7 +222,17 @@ export function Warmup({ engine = audioEngine }: { engine?: AudioEngine }) {
 
   function skipWarmup() {
     setConfirmingSkip(false);
+    setEndConfirm(false);
     navigate(NEXT_ROUTE);
+  }
+
+  function keepWarmingUp() {
+    setConfirmingSkip(false);
+    if (!endConfirm) return;
+    setEndConfirm(false);
+    // Back to the first required card not done yet, its countdown from the start.
+    const first = WARMUPS.findIndex((w) => !w.optional && !completed.has(w.id));
+    showCard(first < 0 ? 0 : first);
   }
 
   const card = def ? splitCard(en.warmups[def.titleKey]) : null;
@@ -212,6 +241,7 @@ export function Warmup({ engine = audioEngine }: { engine?: AudioEngine }) {
   return (
     <section>
       <h2>{en.warmupTitle}</h2>
+      {!(finished && !def) && <p>{en.warmupIntro}</p>}
 
       {card && def ? (
         <div className="card">
@@ -227,17 +257,23 @@ export function Warmup({ engine = audioEngine }: { engine?: AudioEngine }) {
           {def.showPitchLine && <PitchLine ring={ring} targetMidi={null} />}
           {engineRunning ? (
             <div className="actions">
-              <button type="button" disabled={!cardDone || finished} onClick={() => void advance()}>
-                {en.warmupNext}
-              </button>
               <button
                 type="button"
-                className="secondary"
-                disabled={finished}
+                disabled={!cardDone || finished || endConfirm}
                 onClick={() => void advance()}
               >
-                {en.warmupSkipOne}
+                {en.warmupNext}
               </button>
+              {!cardDone && (
+                <button
+                  type="button"
+                  className="secondary"
+                  disabled={finished || endConfirm}
+                  onClick={() => void advance()}
+                >
+                  {en.warmupSkipOne}
+                </button>
+              )}
             </div>
           ) : (
             <button type="button" disabled={starting || !savedRead} onClick={() => void start()}>
@@ -260,14 +296,14 @@ export function Warmup({ engine = audioEngine }: { engine?: AudioEngine }) {
       {saveFailed && <p role="alert">{en.settingsFailed}</p>}
 
       {!(finished && !def) &&
-        (confirmingSkip ? (
+        (confirmingSkip || endConfirm ? (
           <div className="card">
             <p>{en.warmupSkipConfirm}</p>
             <div className="actions">
               <button type="button" onClick={skipWarmup}>
                 {en.warmupSkipAnyway}
               </button>
-              <button type="button" className="secondary" onClick={() => setConfirmingSkip(false)}>
+              <button type="button" className="secondary" onClick={keepWarmingUp}>
                 {en.warmupKeepGoing}
               </button>
             </div>

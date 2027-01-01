@@ -115,10 +115,56 @@ test("skipping every card does not count as a warm-up", async ({ page }) => {
     await expect(page.getByRole("heading", { name: cardTitle(key) })).toBeVisible();
     await button(page, en.warmupSkipOne).click();
   }
+  // H1: leaving the last card with the warm-up incomplete asks, like "Skip warm-up".
+  await expect(page.getByText(en.warmupSkipConfirm)).toBeVisible();
+  await expect(page).toHaveURL(/#\/warmup$/);
+  await button(page, en.warmupSkipAnyway).click();
   await expect(page).toHaveURL(/#\/baseline$/);
   await expect(page.getByText(en.warmupDone)).toHaveCount(0);
   expect(await page.evaluate(() => window.__scai!.repo!.sessions.lastWarmupDoneAt())).toBeNull();
   expect(await sql(page, "SELECT id FROM attempt")).toEqual([]);
+});
+
+test("keep warming up returns to the first required card not done", async ({ page }) => {
+  await openWarmup(page);
+  await button(page, en.start).click();
+  // Complete W1; skip W2, W3 and W4.
+  await expect(nextButton(page)).toBeEnabled({ timeout: 5000 });
+  await nextButton(page).click();
+  for (const key of ["W2", "W3", "W4"] as const) {
+    await expect(page.getByRole("heading", { name: cardTitle(key) })).toBeVisible();
+    await button(page, en.warmupSkipOne).click();
+  }
+  await expect(page.getByText(en.warmupSkipConfirm)).toBeVisible();
+  await button(page, en.warmupKeepGoing).click();
+  await expect(page.getByText(en.warmupSkipConfirm)).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: cardTitle("W2") })).toBeVisible();
+
+  // Finishing W2 and W4 now completes the warm-up (W3 stays optional).
+  await expect(nextButton(page)).toBeEnabled({ timeout: 5000 });
+  await nextButton(page).click();
+  await button(page, en.warmupSkipOne).click(); // W3
+  await expect(page.getByRole("heading", { name: cardTitle("W4") })).toBeVisible();
+  await expect(nextButton(page)).toBeEnabled({ timeout: 5000 });
+  await nextButton(page).click();
+  await expect(page.getByText(en.warmupDone)).toBeVisible();
+  expect(
+    await page.evaluate(() => window.__scai!.repo!.sessions.lastWarmupDoneAt()),
+  ).not.toBeNull();
+  expect(await sql(page, "SELECT exercise_id FROM attempt ORDER BY id")).toEqual([
+    { exercise_id: "W1" },
+    { exercise_id: "W2" },
+    { exercise_id: "W4" },
+  ]);
+});
+
+test("a finished card offers only Next; the intro shows under the title", async ({ page }) => {
+  await openWarmup(page);
+  await expect(page.getByText(en.warmupIntro)).toBeVisible();
+  await button(page, en.start).click();
+  await expect(button(page, en.warmupSkipOne)).toBeVisible();
+  await expect(nextButton(page)).toBeEnabled({ timeout: 5000 });
+  await expect(button(page, en.warmupSkipOne)).toHaveCount(0);
 });
 
 test("voiced time accumulates", async ({ page }) => {
@@ -173,4 +219,23 @@ test("leaving the warm-up for another screen stops the mic and ends the session"
   await expect
     .poll(async () => (await sql(page, "SELECT ended_at FROM session"))[0]?.ended_at)
     .not.toBeNull();
+});
+
+test("leaving a warm-up opened on someone else's session leaves that session open", async ({
+  page,
+}) => {
+  await openWarmup(page);
+  await button(page, en.start).click();
+  await expect(nextButton(page)).toBeVisible();
+  await button(page, en.warmupSkip).click();
+  await button(page, en.warmupSkipAnyway).click();
+  await expect(page).toHaveURL(/#\/baseline$/);
+  // Back to the warm-up with the session (and engine) still open, then away again.
+  await page.evaluate(() => (window.location.hash = "#/warmup"));
+  await expect(page.getByRole("heading", { name: en.warmupTitle })).toBeVisible();
+  await page.evaluate(() => (window.location.hash = "#/settings"));
+  await expect(page.getByRole("heading", { name: en.settingsTitle })).toBeVisible();
+  await page.waitForTimeout(500);
+  expect(await sql(page, "SELECT ended_at FROM session")).toEqual([{ ended_at: null }]);
+  expect(await page.evaluate(() => window.__scai!.engine.running)).toBe(true);
 });

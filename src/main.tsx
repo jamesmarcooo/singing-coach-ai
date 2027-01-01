@@ -3,7 +3,7 @@ import { createRoot } from "react-dom/client";
 import { audioEngine } from "./audio/engine-instance";
 import { measurePipelineLatency } from "./audio/latency-probe";
 import { createToneGenerator } from "./audio/tone";
-import { getAppDb } from "./db/db-instance";
+import { debugQuery, getAppDb } from "./db/db-instance";
 import { isDebugMode } from "./debug";
 import { App } from "./ui/App";
 import "./ui/styles.css";
@@ -16,8 +16,8 @@ if (isDebugMode()) {
   };
   // A failed open is reported on screen by RepoProvider.
   getAppDb().then(
-    ({ repo, client }) => {
-      window.__scai!.sql = async (query, params) => (await client.query(query, params)).rows;
+    ({ repo }) => {
+      window.__scai!.sql = debugQuery;
       window.__scai!.repo = repo;
     },
     () => {},

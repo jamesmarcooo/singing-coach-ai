@@ -50,12 +50,15 @@ export const en = {
   continue: "Continue",
   tryAgain: "Try again",
   warmupTitle: "Warm-up",
+  /** Shown under warmupTitle, above the first card. */
+  warmupIntro:
+    "About 3 minutes of easy sounds to wake up your voice. Keep it quiet and comfortable. Nothing here is scored: the line just shows what your voice is doing.",
   /** Each card: the part before the first ": " is shown as its title, the rest as the instruction. */
   warmups: {
-    W1: "Lip trills: blow through relaxed lips ('brrr') and slide gently up and down.",
-    W2: "Humming glides: hum 'mm' up five notes and back down.",
-    W3: "Straw slides (optional): hum through a straw and slide around.",
-    W4: "Yawn-sigh: start a gentle sigh high and let it fall.",
+    W1: "Lip trills: let your lips flutter as you blow ('brrr') and slide gently up and down, staying in the easy middle of your voice. If your lips won't flutter, a buzzy 'vvv' works just as well.",
+    W2: "Humming glides: with your lips closed, hum 'mm' up three steps and back down, like do-mi-sol-mi-do. Start on any comfortable note.",
+    W3: "Straw slides (optional): hum through a straw and slide gently up and down. No straw? Skip this one.",
+    W4: "Yawn-sigh: begin a lazy yawn, then let a soft 'haaa' float down from a comfortable high note to a low one. Repeat a few times.",
   },
   warmupSkip: "Skip warm-up",
   /** H1: asked once when the learner skips the warm-up. */
@@ -65,7 +68,7 @@ export const en = {
   warmupKeepGoing: "Keep warming up",
   warmupNext: "Next",
   warmupSkipOne: "Skip this one",
-  warmupDone: "Nice: your voice is warmed up.",
+  warmupDone: "Nice work. Your voice is warmed up and ready.",
   /** The card's countdown, as minutes:seconds. */
   warmupTimeLeft: (sec: number) => `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, "0")}`,
   welcomeTitle: "Let's find your voice",

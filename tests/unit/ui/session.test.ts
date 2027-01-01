@@ -159,6 +159,18 @@ describe("session store", () => {
     expect(sessions.addVoicedSeconds).toHaveBeenCalledTimes(1);
   });
 
+  it("finish(id) ends only the session with that id", async () => {
+    const store = createSessionStore(fakeEngine());
+    const { repo, sessions } = fakeRepo();
+    await store.begin(repo, "L0");
+    await store.finish(99);
+    expect(sessions.end).not.toHaveBeenCalled();
+    expect(store.getSnapshot()).toBe(1);
+    await store.finish(1);
+    expect(sessions.end).toHaveBeenCalledWith(1);
+    expect(store.getSnapshot()).toBeNull();
+  });
+
   it("finish without an open session does nothing", async () => {
     const store = createSessionStore(fakeEngine());
     await expect(store.finish()).resolves.toBeUndefined();

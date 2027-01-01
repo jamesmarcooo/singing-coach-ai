@@ -21,8 +21,11 @@ export interface SessionStore {
   getSnapshot(): number | null;
   /** Starts a session, or returns the id of the one already open (or opening). */
   begin(repo: SessionRepo, level: Level): Promise<number>;
-  /** Writes the remaining voiced seconds, ends the session and clears the store. No-op if none. */
-  finish(): Promise<void>;
+  /**
+   * Writes the remaining voiced seconds, ends the session and clears the store. No-op if none is
+   * open, or if `id` is given and isn't the open session's (a screen ending only what it began).
+   */
+  finish(id?: number): Promise<void>;
 }
 
 export function createSessionStore(
@@ -107,9 +110,10 @@ export function createSessionStore(
       return p;
     },
 
-    async finish() {
+    async finish(only) {
       if (opening) await opening.catch(() => {});
       if (id === null || repo === null) return;
+      if (only !== undefined && only !== id) return;
       const sid = id;
       const r = repo;
       const seconds = unwritten;
@@ -136,11 +140,11 @@ export const appSession: SessionStore = createSessionStore(audioEngine);
 export function useSession(): {
   sessionId: number | null;
   begin(level: Level): Promise<number>;
-  finish(): Promise<void>;
+  finish(id?: number): Promise<void>;
 } {
   const repo = useRepo();
   const sessionId = useSyncExternalStore(appSession.subscribe, appSession.getSnapshot);
   const begin = useCallback((level: Level) => appSession.begin(repo, level), [repo]);
-  const finish = useCallback(() => appSession.finish(), []);
+  const finish = useCallback((id?: number) => appSession.finish(id), []);
   return { sessionId, begin, finish };
 }
