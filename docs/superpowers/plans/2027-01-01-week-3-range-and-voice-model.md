@@ -503,20 +503,20 @@ Also read:
   - `voiceTypeNames` { bass: "bass", baritone: "baritone", tenor: "tenor" }
   - `homeFindRange` "Find your range (about 5 minutes)"; `homeSeeRange` "See my range"; `homeRedoRange` "Redo the range test"
 
-- [ ] **Step 1: Write the failing unit tests** for `keyboardLayout`:
+- [x] **Step 1: Write the failing unit tests** for `keyboardLayout`:
   - full 43–66 → visible 41–68;
   - C labels at 48 and 60, plus the range ends;
   - black keys at the pitch classes 1, 3, 6, 8, 10;
   - bands match the ranges;
   - `heat` is null unless α + β ≥ 6.
-- [ ] **Step 2: Write the failing e2e tests.**
+- [x] **Step 2: Write the failing e2e tests.**
   - `result after the baritone test`: after the Task 7 flow, the strip shows solid cells for 48–62 and light cells beyond them, plus the copy `voiceLikely("baritone")` and `rangeSnapshot`.
   - **thin data** (`singer=silent`): it shows `rangeNeedMore` and `voiceNone`, and no strip bands.
   - `home shows the range`: after a result, Home shows `rangeComfortableLine` and "See my range".
-- [ ] **Step 3: Run the tests.** Expected: FAIL. **Step 4: Implement.** **Step 5: Run the full suite.** Lint, typecheck, Prettier, unit, accuracy (including the range fixtures) and e2e all pass, and the latency gate passes.
-- [ ] **Step 6: Voice-coach review** of the result and Home copy. Apply its edits.
-- [ ] **Step 7: Docs.** `README.md` "Use it" gets "Find your range". `CLAUDE.md` gets the `singer=` debug flag.
-- [ ] **Step 8: Commit.** `git commit -m "Add the range result screen with the keyboard strip and Home entry"`
+- [x] **Step 3: Run the tests.** Expected: FAIL. **Step 4: Implement.** **Step 5: Run the full suite.** Lint, typecheck, Prettier, unit, accuracy (including the range fixtures) and e2e all pass, and the latency gate passes.
+- [x] **Step 6: Voice-coach review** of the result and Home copy. Apply its edits.
+- [x] **Step 7: Docs.** `README.md` "Use it" gets "Find your range". `CLAUDE.md` gets the `singer=` debug flag.
+- [x] **Step 8: Commit.** `git commit -m "Add the range result screen with the keyboard strip and Home entry"`
 
 ---
 
