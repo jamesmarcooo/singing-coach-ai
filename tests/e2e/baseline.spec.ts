@@ -221,7 +221,9 @@ test.describe("with a constant A3 voice (224 Hz)", () => {
     await expect.poll(() => page.evaluate(() => window.__scai!.engine.running)).toBe(false);
   });
 
-  test("continues the warm-up's session and mic without a Start click", async ({ page }) => {
+  test("continues the warm-up's session and mic; the intro waits for one Start tap", async ({
+    page,
+  }) => {
     await page.goto("/?debug=1&fast=1&seed=1#/warmup");
     await page.waitForFunction(() => window.__scai?.sql && window.__scai.repo);
     await button(page, en.start).click();
@@ -231,6 +233,22 @@ test.describe("with a constant A3 voice (224 Hz)", () => {
     await button(page, en.warmupSkipAnyway).click();
     await expect(page).toHaveURL(/#\/baseline$/);
 
+    // Review I-1: the intro shows, and nothing is captured while he reads it (the fast hum
+    // capture is 1.5 s, so it would have moved on by now).
+    await expect(page.getByText(en.baselineIntro)).toBeVisible();
+    expect(await page.evaluate(() => window.__scai!.engine.running)).toBe(true);
+    await page.waitForTimeout(2500);
+    await expect(page.getByText(en.baselineIntro)).toBeVisible();
+    await expect(page.getByText(en.baselineHumAgain)).toHaveCount(0);
+    await expect(page.getByText(en.baselineListen)).toHaveCount(0);
+    expect(await sql(page, "SELECT id FROM attempt WHERE kind = 'baseline'")).toEqual([]);
+    expect(await sql(page, "SELECT speaking_midi FROM profile")).not.toContainEqual({
+      speaking_midi: expect.any(Number),
+    });
+
+    await button(page, en.start).click();
+    await expect(page.getByText(en.baselineIntro)).toHaveCount(0);
+    await expect(page.getByText(en.baselineHum)).toBeVisible();
     await expect(page.getByText(en.baselineYourTurn)).toBeVisible({ timeout: 10_000 });
     await expect(button(page, en.start)).toHaveCount(0);
     // Still one session: the baseline's attempts go into the warm-up's.
@@ -284,6 +302,36 @@ test.describe("with a constant A3 voice (224 Hz)", () => {
     await expect(page.getByText(en.baselineYourTurn)).toBeVisible({ timeout: 10_000 });
     // The same session carries on.
     expect(await sql(page, "SELECT ended_at FROM session")).toEqual([{ ended_at: null }]);
+  });
+});
+
+test.describe("a failed write turns the mic off", () => {
+  test("opening the session fails", async ({ page }) => {
+    await openBaseline(page);
+    await page.evaluate(() => {
+      window.__scai!.repo!.sessions.start = () => Promise.reject(new Error("disk full"));
+    });
+    await button(page, en.start).click();
+    await expect(page.getByText(en.settingsFailed)).toBeVisible();
+    await expect.poll(() => page.evaluate(() => window.__scai!.engine.running)).toBe(false);
+    await expect(button(page, en.start)).toHaveCount(0);
+    expect(await sql(page, "SELECT id FROM session")).toEqual([]);
+  });
+
+  test("a failed write with a hung session end still stops the mic", async ({ page }) => {
+    await openBaseline(page);
+    await page.evaluate(() => {
+      const repo = window.__scai!.repo!;
+      repo.attempts.add = () => Promise.reject(new Error("disk full"));
+      // The DB stops answering: ending the session never completes.
+      repo.sessions.addVoicedSeconds = () => new Promise(() => {});
+      repo.sessions.end = () => new Promise(() => {});
+    });
+    await button(page, en.start).click();
+    await expect(page.getByText(en.settingsFailed)).toBeVisible({ timeout: 15_000 });
+    await expect
+      .poll(() => page.evaluate(() => window.__scai!.engine.running), { timeout: 3000 })
+      .toBe(false);
   });
 });
 

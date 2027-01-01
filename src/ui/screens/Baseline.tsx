@@ -171,6 +171,12 @@ export function Baseline({
   /** Set once the save has begun: from then on the save, not the leave cleanup, ends things. */
   const savingRef = useRef(false);
   const answer = useRef<((saidFirstHigher: boolean) => void) | null>(null);
+  /**
+   * The learner has tapped Start on the intro. With the mic already live (from the warm-up) the
+   * intro has its own Start; otherwise the Start that opens the mic is that tap. The hum capture
+   * never starts while he is still reading (review I-1).
+   */
+  const [introDone, setIntroDone] = useState(false);
   /** Resolves the listening game's intro (the learner tapped Start). */
   const proceed = useRef<(() => void) | null>(null);
   const lastVoiced = useRef<LastVoiced | null>(null);
@@ -225,12 +231,15 @@ export function Baseline({
       // Not begun if the screen was left (or the mic lost) while the profile was being read.
       .then((p) => (active ? begin(p?.level ?? "L0") : null))
       .catch(() => {
-        if (active) setSaveFailed(true);
+        if (!active) return;
+        setSaveFailed(true);
+        // No session to work in: don't leave the mic on under the alert.
+        engine.stop().catch(() => {});
       });
     return () => {
       active = false;
     };
-  }, [engineRunning, sessionId, saving, saveFailed, repo, begin]);
+  }, [engineRunning, sessionId, saving, saveFailed, repo, begin, engine]);
 
   // Leaving before the save stops the mic and ends the session without a baseline, so it never
   // counts. A dev StrictMode remount keeps the route and is left alone.
@@ -276,8 +285,10 @@ export function Baseline({
   const halt = useCallback(
     async (sid: number) => {
       setSaveFailed(true);
+      // The mic first, so a hung DB write can't keep it on.
+      const stopped = engine.stop().catch(() => {});
       await finish(sid).catch(() => {});
-      await engine.stop().catch(() => {});
+      await stopped;
     },
     [finish, engine],
   );
@@ -314,7 +325,8 @@ export function Baseline({
   // The flow: runs while the mic is live and the session is open; a mic loss or leaving aborts it,
   // and "Try again" starts it over from the hum.
   useEffect(() => {
-    if (!engineRunning || sessionId === null || prefs === null || saving || saveFailed) return;
+    if (!engineRunning || !introDone || sessionId === null || prefs === null) return;
+    if (saving || saveFailed) return;
     const run = createRun();
     const sid = sessionId;
     const { timbre } = prefs;
@@ -449,6 +461,7 @@ export function Baseline({
     };
   }, [
     engineRunning,
+    introDone,
     sessionId,
     prefs,
     saving,
@@ -463,6 +476,7 @@ export function Baseline({
   ]);
 
   async function start() {
+    setIntroDone(true);
     setError(null);
     setStarting(true);
     try {
@@ -537,6 +551,11 @@ export function Baseline({
               </button>
             </div>
           </>
+        )}
+        {engineRunning && !introDone && step.kind === "ready" && !saving && !saveFailed && (
+          <button type="button" onClick={() => setIntroDone(true)}>
+            {en.start}
+          </button>
         )}
         {!engineRunning && !saving && !saveFailed && (
           <button type="button" disabled={starting || prefs === null} onClick={() => void start()}>

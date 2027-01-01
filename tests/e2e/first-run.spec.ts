@@ -119,8 +119,12 @@ async function walkFirstRun(page: Page, shoot: Shoot = noShots) {
   await shoot("warmup-done");
   await button(page, en.continue).click();
 
-  // Baseline: it carries on from the warm-up without a Start click.
+  // Baseline: the mic carries on from the warm-up, and the intro waits for a Start tap.
   await expect(page).toHaveURL(/#\/baseline$/);
+  await expect(page.getByText(en.baselineIntro)).toBeVisible();
+  await shoot("baseline-intro");
+  await button(page, en.start).click();
+  await expect(page.getByText(en.baselineIntro)).toHaveCount(0);
   await expect(page.getByText(en.baselineHum)).toBeVisible();
   await shoot("baseline-hum");
   await expect(page.getByText(en.baselineListen)).toBeVisible({ timeout: 10_000 });
@@ -180,6 +184,8 @@ test("reload mid-baseline restarts cleanly", async ({ page }) => {
   await button(page, en.warmupSkip).click();
   await button(page, en.warmupSkipAnyway).click();
   await expect(page).toHaveURL(/#\/baseline$/);
+  await expect(page.getByText(en.baselineIntro)).toBeVisible();
+  await button(page, en.start).click();
   // Pinned to tone 3: its heading and the listen step together, while the tone plays.
   await page.waitForFunction(
     ({ heading, listen }) => {
