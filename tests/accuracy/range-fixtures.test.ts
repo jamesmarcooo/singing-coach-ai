@@ -3,10 +3,9 @@
  * ranges"). Each siren and each sustain attempt is its own run through a fresh PitchAnalyzer and
  * PitchEngine (default options), in 128-sample blocks, then `analyseRange` and `guessVoiceType`.
  *
- * The stepping is simulated inline (controller ruling R1; Task 4 swaps in the real protocol):
- * up from speakingMidi one semitone at a time until two failed attempts at the same note or +18,
- * then down from speakingMidi − 1 until two failed attempts or −15. A failure is retried once.
- * Each sustain window is 3.5 s; the singer starts 0.3 s into it (reaction time).
+ * The stepping is the real `createRangeProtocol`; `strained` comes from `strainFlag` against the
+ * median rms of the sustains before this one. Each sustain window is 3.5 s; the singer starts
+ * 0.3 s into it (reaction time).
  *
  * Gates (fixed): full and comfortable within ±1 semitone at each end, and the expected `likely`
  * voice type. The printed table is the evidence for ADR-0003.
@@ -15,12 +14,14 @@ import { afterAll, describe, expect, test } from "vitest";
 import { PitchAnalyzer } from "../../src/audio/pitch-core";
 import { createPitchEngine, type EngineFrame } from "../../src/domain/pitch/engine";
 import { analyseRange, type MidiRange, type RangeAnalysis } from "../../src/domain/range/analyse";
+import { createRangeProtocol, type ProtocolStep } from "../../src/domain/range/protocol";
 import {
   judgeSustain,
   type StableNote,
   stableNotes,
   type SustainResult,
 } from "../../src/domain/range/stable";
+import { strainFlag } from "../../src/domain/range/strain";
 import { guessVoiceType, type VoiceTypeId } from "../../src/domain/range/voice-type";
 import { type SingerSpec, sirenAudio, sustainAudio } from "../support/singer";
 import { addNoise, concat, silence } from "../support/signals";
@@ -30,8 +31,6 @@ const LEAD_IN_SEC = 0.3;
 const TAIL_SEC = 0.3;
 const WINDOW_SEC = 3.5;
 const REACTION_SEC = 0.3;
-const MAX_UP = 18;
-const MAX_DOWN = 15;
 const TOLERANCE_SEMITONES = 1;
 /** About 3 s per cell on a dev machine; the default 5 s is too tight for slower runners. */
 const CELL_TIMEOUT_MS = 30_000;
@@ -67,10 +66,20 @@ function runFrames(audio: Float32Array, sampleRate: number): EngineFrame[] {
   return out;
 }
 
+/** Median rms (dB) of the sustains that have one; null when none does. */
+function medianRmsDb(results: readonly SustainResult[]): number | null {
+  const values = results.flatMap((r) => (r.meanRmsDb === null ? [] : [r.meanRmsDb]));
+  if (values.length === 0) return null;
+  values.sort((a, b) => a - b);
+  const mid = values.length >> 1;
+  return values.length % 2 === 1 ? values[mid]! : (values[mid - 1]! + values[mid]!) / 2;
+}
+
 type Outcome = {
   analysis: RangeAnalysis;
   stable: StableNote[];
   sustains: SustainResult[];
+  endedBy: string[];
   voice: ReturnType<typeof guessVoiceType>;
 };
 
@@ -78,7 +87,6 @@ function runTest(singer: Singer, sampleRate: number, snrDb: number | null): Outc
   let seed = 1;
   const noisy = (x: Float32Array) => (snrDb === null ? x : addNoise(x, snrDb, "pink", seed++));
   const stable: StableNote[] = [];
-  const sustains: SustainResult[] = [];
 
   [true, true, false, false].forEach((up, i) => {
     const audio = concat(
@@ -90,28 +98,32 @@ function runTest(singer: Singer, sampleRate: number, snrDb: number | null): Outc
   });
 
   let attempt = 0;
-  const sing = (target: number): boolean => {
+  const sing = (target: number) => {
     const runId = `sustain-${attempt++}-${target}`;
     const voice = sustainAudio(singer.spec, target, sampleRate);
     const pad = Math.max(0, WINDOW_SEC - REACTION_SEC - voice.length / sampleRate);
     const audio = concat(silence(REACTION_SEC, sampleRate), voice, silence(pad, sampleRate));
     const frames = runFrames(noisy(audio), sampleRate);
     stable.push(...stableNotes(frames, runId));
-    const r = judgeSustain(frames, runId, target, 0, { windowSec: WINDOW_SEC });
-    sustains.push({ ...r, strained: false });
-    return r.success;
+    return judgeSustain(frames, runId, target, 0, { windowSec: WINDOW_SEC });
   };
-  const step = (start: number, dir: 1 | -1, limit: number) => {
-    for (let k = 0; k <= limit; k++) {
-      const target = start + dir * k;
-      if (!sing(target) && !sing(target)) return;
-    }
-  };
-  step(singer.speakingMidi, 1, MAX_UP);
-  step(singer.speakingMidi - 1, -1, MAX_DOWN - 1);
+  const protocol = createRangeProtocol({ speakingMidi: singer.speakingMidi });
+  for (let step = protocol.current(); step.phase !== "done"; step = protocol.current()) {
+    const r = sing(step.targetMidi);
+    const strained = strainFlag(r, {
+      phase: step.phase,
+      // Targets only move outwards within a phase, so this one is the extreme so far.
+      phaseExtremeMidi: step.targetMidi,
+      sessionMedianRmsDb: medianRmsDb(protocol.results),
+      consecutiveFailsAtNote: r.success ? 0 : step.attempt,
+    });
+    protocol.record({ ...r, strained });
+  }
+  const sustains = [...protocol.results];
+  const { endedBy } = protocol.current() as Extract<ProtocolStep, { phase: "done" }>;
 
   const analysis = analyseRange(stable, sustains);
-  return { analysis, stable, sustains, voice: guessVoiceType(analysis.comfortable) };
+  return { analysis, stable, sustains, endedBy, voice: guessVoiceType(analysis.comfortable) };
 }
 
 const fmt = (r: MidiRange | null) => (r === null ? "none" : `${r.low}–${r.high}`);
@@ -120,8 +132,8 @@ const rows: string[] = [];
 afterAll(() => {
   console.log(
     [
-      "| singer | rate | SNR | full exp / got | comfortable exp / got | source | voice type (bass/baritone/tenor) |",
-      "|---|---|---|---|---|---|---|",
+      "| singer | rate | SNR | full exp / got | comfortable exp / got | source | voice type (bass/baritone/tenor) | sustains / strained | ended by |",
+      "|---|---|---|---|---|---|---|---|---|",
       ...rows,
     ].join("\n"),
   );
@@ -137,7 +149,7 @@ describe.each(SINGERS)("range test, $name singer", (singer) => {
   test.each(CONDITIONS)(
     "$sampleRate Hz, SNR $snrDb",
     ({ sampleRate, snrDb }) => {
-      const { analysis, voice } = runTest(singer, sampleRate, snrDb);
+      const { analysis, voice, sustains, endedBy } = runTest(singer, sampleRate, snrDb);
       const d = voice.distances;
       const type =
         voice.kind === "likely"
@@ -146,7 +158,7 @@ describe.each(SINGERS)("range test, $name singer", (singer) => {
             ? `between ${voice.types.join(" and ")}`
             : "none";
       rows.push(
-        `| ${singer.name} | ${sampleRate} | ${snrDb === null ? "clean" : `${snrDb} dB`} | ${fmt(singer.spec.full)} / ${fmt(analysis.full)} | ${fmt(singer.spec.comfortable)} / ${fmt(analysis.comfortable)} | ${analysis.comfortableSource} | ${type} (${d ? `${d.bass}/${d.baritone}/${d.tenor}` : "-"}) |`,
+        `| ${singer.name} | ${sampleRate} | ${snrDb === null ? "clean" : `${snrDb} dB`} | ${fmt(singer.spec.full)} / ${fmt(analysis.full)} | ${fmt(singer.spec.comfortable)} / ${fmt(analysis.comfortable)} | ${analysis.comfortableSource} | ${type} (${d ? `${d.bass}/${d.baritone}/${d.tenor}` : "-"}) | ${sustains.length} / ${sustains.filter((r) => r.strained).length} | ${endedBy.join(", ")} |`,
       );
       expectNear(analysis.full, singer.spec.full);
       expectNear(analysis.comfortable, singer.spec.comfortable);
