@@ -14,7 +14,6 @@ import {
 import { comfortableRoot } from "../../domain/exercises/comfortable";
 import { scoreMatch, type MatchResult } from "../../domain/exercises/match";
 import { createStaircase } from "../../domain/exercises/staircase";
-import type { EngineFrame } from "../../domain/pitch/engine";
 import { mulberry32 } from "../../domain/random";
 import { en } from "../../i18n/en";
 import { MicFallbackNotice, useMicFellBack } from "../mic-fallback";
@@ -24,6 +23,7 @@ import { HISTORY_SEC, PitchLine } from "../pitch-line/PitchLine";
 import { readoutView, type LastVoiced } from "../pitch-line/readout";
 import { useEngineRunning } from "../engine-running";
 import { useRepo } from "../RepoProvider";
+import { Cancelled, collectFrames, createRun, MicLost } from "../capture";
 import { useSession } from "../session";
 import { readSavedMic, startEngineWithSavedMic, type SavedMic } from "../start-engine";
 
@@ -71,75 +71,6 @@ function ProgressBar({ value, label }: { value: number; label: string }) {
       <div className="progress-fill" style={{ width: `${percent}%` }} />
     </div>
   );
-}
-
-/** The flow was left (unmount, engine stopped): stop quietly. */
-class Cancelled extends Error {}
-/** A tone played off the engine's clock: the mic is gone, so the flow can't score. */
-class MicLost extends Error {}
-
-type Run = {
-  readonly cancelled: boolean;
-  /** Rejects with Cancelled once the run is aborted. */
-  guard<T>(p: Promise<T>): Promise<T>;
-  /** Called on abort (e.g. to unsubscribe a frame listener). */
-  onAbort(fn: () => void): void;
-  abort(): void;
-};
-
-function createRun(): Run {
-  let cancelled = false;
-  let reject: (e: Error) => void = () => {};
-  const aborted = new Promise<never>((_, r) => (reject = r));
-  aborted.catch(() => {});
-  const disposers: (() => void)[] = [];
-  return {
-    get cancelled() {
-      return cancelled;
-    },
-    guard: (p) => Promise.race([p, aborted]),
-    onAbort: (fn) => void disposers.push(fn),
-    abort() {
-      if (cancelled) return;
-      cancelled = true;
-      for (const fn of disposers) fn();
-      reject(new Cancelled());
-    },
-  };
-}
-
-/**
- * Collects every engine frame, voiced or not, in emitted order from now on. `until(t)` resolves
- * once a frame at or after context time t arrives, or after `backstopMs` if frames stop coming.
- */
-function collectFrames(engine: AudioEngine, run: Run) {
-  const frames: EngineFrame[] = [];
-  let endT = Infinity;
-  let reached: (() => void) | null = null;
-  const off = engine.onFrame((f) => {
-    frames.push(f);
-    if (f.t >= endT) reached?.();
-  });
-  run.onAbort(off);
-  return {
-    until(t: number, backstopMs: number): Promise<EngineFrame[]> {
-      endT = t;
-      return run.guard(
-        new Promise<EngineFrame[]>((resolve) => {
-          const finish = () => {
-            clearTimeout(timer);
-            reached = null;
-            off();
-            resolve(frames);
-          };
-          const timer = setTimeout(finish, backstopMs);
-          reached = finish;
-          const last = frames.at(-1);
-          if (last && last.t >= t) finish();
-        }),
-      );
-    },
-  };
 }
 
 /** Whether a voice is heard (dimmed through a short gap). No zone: the baseline is a screening. */
