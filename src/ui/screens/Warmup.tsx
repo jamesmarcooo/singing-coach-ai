@@ -82,6 +82,8 @@ export function Warmup({
   const elapsedMs = useRef(0);
   const cardStartedAt = useRef<string | null>(null);
   const saves = useRef<Promise<unknown>[]>([]);
+  /** A card's attempt row failed to save, so H2 wouldn't count this warm-up. */
+  const cardSaveFailed = useRef(false);
 
   const def = WARMUPS[index];
   const durationMs = def ? (fast ? FAST_CARD_SEC : def.durationSec) * 1000 : 0;
@@ -175,7 +177,10 @@ export function Warmup({
         startedAt: cardStartedAt.current ?? new Date().toISOString(),
         durationMs: Math.round(elapsedMs.current),
       })
-      .catch(() => setSaveFailed(true));
+      .catch(() => {
+        cardSaveFailed.current = true;
+        setSaveFailed(true);
+      });
     saves.current.push(save);
   }, [def, sessionId, repo]);
 
@@ -235,6 +240,12 @@ export function Warmup({
     }
     setFinished(true);
     await Promise.allSettled(saves.current);
+    // A missing W-card row means lastWarmupDoneAt() wouldn't count this warm-up, so saying "done"
+    // would be untrue: treat it like a failed mark (and don't mark it).
+    if (cardSaveFailed.current) {
+      setDbFailed(true);
+      return;
+    }
     if (sessionId === null) {
       navigate(nextRoute);
       return;

@@ -17,11 +17,20 @@ export function useMicFellBack(
  * Shown while the engine runs on the default mic because the saved one has gone (Week 2
  * follow-up): the saved noise floor may belong to the other mic, so it points to the mic check.
  */
-export function MicFallbackNotice({ fellBack }: { fellBack: boolean }): JSX.Element | null {
+export function MicFallbackNotice({
+  fellBack,
+  showLink = true,
+}: {
+  fellBack: boolean;
+  /** False once leaving would cost the learner work in progress (e.g. mid-baseline). */
+  showLink?: boolean;
+}): JSX.Element | null {
   if (!fellBack) return null;
-  return (
+  return showLink ? (
     <p>
       {en.micFallbackNotice} <a href="#/mic-check">{en.micFallbackLink}</a>
     </p>
+  ) : (
+    <p>{en.micFallbackNotice}</p>
   );
 }

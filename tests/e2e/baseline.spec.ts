@@ -341,6 +341,35 @@ test("fallback notice in the baseline", async ({ page }) => {
   await button(page, en.start).click();
   await expect(page.getByText(en.baselineHum)).toBeVisible();
   await expect(page.getByText(en.micFallbackNotice)).toBeVisible();
+  // Singing has started: the notice alone, with no link away from the test in progress.
+  await expect(page.getByRole("link", { name: en.micFallbackLink })).toHaveCount(0);
+});
+
+test("fallback link in the baseline only before the singing starts", async ({ page }) => {
+  await page.goto("/?debug=1&fast=1&seed=1#/warmup");
+  await page.waitForFunction(() => window.__scai?.sql && window.__scai.repo);
+  await page.evaluate(async () => {
+    await window.__scai!.repo!.settings.set("micDeviceId", "no-such-mic");
+    window.location.hash = "#/settings";
+  });
+  await expect(page.getByRole("heading", { name: en.settingsTitle })).toBeVisible();
+  await page.evaluate(() => (window.location.hash = "#/warmup"));
+  await button(page, en.start).click();
+  await expect(button(page, en.warmupNext)).toBeVisible();
+  await button(page, en.warmupSkip).click();
+  await button(page, en.warmupSkipAnyway).click();
+  await expect(page).toHaveURL(/#\/baseline$/);
+  // The mic carried over from the warm-up; the intro is still showing.
+  await expect(page.getByText(en.baselineIntro)).toBeVisible();
+  await expect(page.getByText(en.micFallbackNotice)).toBeVisible();
+  await expect(page.getByRole("link", { name: en.micFallbackLink })).toHaveAttribute(
+    "href",
+    "#/mic-check",
+  );
+  await button(page, en.start).click();
+  await expect(page.getByText(en.baselineHum)).toBeVisible();
+  await expect(page.getByText(en.micFallbackNotice)).toBeVisible();
+  await expect(page.getByRole("link", { name: en.micFallbackLink })).toHaveCount(0);
 });
 
 test.describe("a failed write turns the mic off", () => {

@@ -360,11 +360,47 @@ test("a failed session start is retried once", async ({ page }) => {
 test("a session start that fails twice shows the storage message", async ({ page }) => {
   await openWarmup(page);
   await page.evaluate(() => {
-    window.__scai!.repo!.sessions.start = () => Promise.reject(new Error("disk full"));
+    const w = window as unknown as { __startCalls: number };
+    w.__startCalls = 0;
+    window.__scai!.repo!.sessions.start = () => {
+      w.__startCalls++;
+      return Promise.reject(new Error("disk full"));
+    };
   });
   await button(page, en.start).click();
   await expect(page.getByText(en.dbError)).toBeVisible();
   expect(await sql(page, "SELECT id FROM session")).toEqual([]);
+  // Tried once more, then given up; the mic this screen opened is off under the alert.
+  expect(
+    await page.evaluate(() => (window as unknown as { __startCalls: number }).__startCalls),
+  ).toBe(2);
+  await expect.poll(() => page.evaluate(() => window.__scai!.engine.running)).toBe(false);
+});
+
+test("a failed card save doesn't say the warm-up is done", async ({ page }) => {
+  await openWarmup(page);
+  await page.evaluate(() => {
+    const attempts = window.__scai!.repo!.attempts;
+    const add = attempts.add.bind(attempts);
+    let calls = 0;
+    attempts.add = (...args) =>
+      ++calls === 1 ? Promise.reject(new Error("disk full")) : add(...args);
+  });
+  await button(page, en.start).click();
+  for (const key of ["W1", "W2", "W3", "W4"] as const) {
+    await expect(page.getByRole("heading", { name: cardTitle(key) })).toBeVisible();
+    if (key === "W3") {
+      await button(page, en.warmupSkipOne).click();
+      continue;
+    }
+    await expect(nextButton(page)).toBeEnabled({ timeout: 5000 });
+    await nextButton(page).click();
+  }
+  // W1's row is missing, so H2 wouldn't count this warm-up: no "done".
+  await expect(page.getByText(en.dbError)).toBeVisible();
+  await expect(page.getByText(en.warmupDone)).toHaveCount(0);
+  expect(await page.evaluate(() => window.__scai!.repo!.sessions.lastWarmupDoneAt())).toBeNull();
+  expect(await sql(page, "SELECT warmup_done FROM session")).toEqual([{ warmup_done: 0 }]);
 });
 
 test("a failed warm-up mark doesn't say the warm-up is done", async ({ page }) => {

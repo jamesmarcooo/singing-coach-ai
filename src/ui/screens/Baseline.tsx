@@ -601,7 +601,8 @@ export function Baseline({
         )}
       </div>
 
-      {engineRunning && <MicFallbackNotice fellBack={fellBack} />}
+      {/* The link only before the singing starts: leaving later means redoing the stretch. */}
+      {engineRunning && <MicFallbackNotice fellBack={fellBack} showLink={!introDone} />}
       {error && <p role="alert">{MIC_MESSAGE[error]}</p>}
       {saveFailed && <p role="alert">{en.settingsFailed}</p>}
     </section>
