@@ -516,16 +516,16 @@
   - `thresholdMore` "Telling close notes apart takes practice for everyone. We'll train it together."
   - `advanced` "Advanced"; `coolDown` "Cool down (30 s)"; `goToPractice` "Go to practice"
 
-- [ ] **Step 1: Write the failing unit tests** for `discriminationWords` at 25, 26, 50, 51, 100, 101 and for the `matchSummary` variants at 0, 1, 2, 3, 4 and 5 (the text comes from `en`).
-- [ ] **Step 2: Write the failing e2e tests** (`?debug=1&fast=1&seed=1`, where fast shortens the listening windows to 1.5 s and the hum capture to 1.5 s):
+- [x] **Step 1: Write the failing unit tests** for `discriminationWords` at 25, 26, 50, 51, 100, 101 and for the `matchSummary` variants at 0, 1, 2, 3, 4 and 5 (the text comes from `en`).
+- [x] **Step 2: Write the failing e2e tests** (`?debug=1&fast=1&seed=1`, where fast shortens the listening windows to 1.5 s and the hum capture to 1.5 s):
   - `baseline with a constant A3 voice` (`tone-224hz.wav`):
     - hum capture → root 57 → targets 57, 59, 54, 61, 56 → exactly 1 hit (only 57 is within ±100 cents of 224 Hz once folded) → result shows `matchSummary(1, 5)`;
     - clicking "First was higher" throughout ends the staircase in ≤ 30 trials;
     - a baseline row exists with `matchHitRate` 0.2, and `firstRunDoneAt` is set.
   - `silence during matching moves on` (`silence.wav`, Review Focus 2): the hum capture falls back to MIDI 50 after two retries; all 5 tones are misses; the flow reaches the result with `matchSummary(0, 5)`.
-- [ ] **Step 3: Run the tests.** Expected: FAIL. **Step 4: Implement.** **Step 5: Run the tests.** Expected: PASS.
-- [ ] **Step 6: Voice-coach review** of the whole baseline and result copy. Apply its edits.
-- [ ] **Step 7: Commit.** `git commit -m "Add pitch-match baseline, listening staircase and result screen"`
+- [x] **Step 3: Run the tests.** Expected: FAIL. **Step 4: Implement.** **Step 5: Run the tests.** Expected: PASS.
+- [x] **Step 6: Voice-coach review** of the whole baseline and result copy. Apply its edits.
+- [x] **Step 7: Commit.** `git commit -m "Add pitch-match baseline, listening staircase and result screen"`
 
 ---
 
