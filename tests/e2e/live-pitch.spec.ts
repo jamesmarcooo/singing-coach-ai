@@ -89,33 +89,42 @@ test("the target lane is drawn in the singer's octave", async ({ page }) => {
   await expect(page.getByTestId("readout")).toContainText("A3", { timeout: 3000 });
   await page.waitForTimeout(1200); // A full second of voice for the lane's median.
 
-  const y = await page.locator("canvas").evaluate((el) => {
-    const canvas = el as HTMLCanvasElement;
-    const { width, height } = canvas;
-    const data = canvas.getContext("2d")!.getImageData(0, 0, width, height).data;
-    const near = (v: number, want: number) => Math.abs(v - want) <= 12;
-    // The leftmost column is older than the recording, so only the lane is painted there.
-    const rows: number[] = [];
-    for (let row = 0; row < height; row++) if (data[row * width * 4 + 3]! > 0) rows.push(row);
-    let count = 0;
-    let ySum = 0;
-    for (let i = 0; i < data.length; i += 4) {
-      if (
-        near(data[i]!, 51) &&
-        near(data[i + 1]!, 65) &&
-        near(data[i + 2]!, 85) &&
-        data[i + 3]! >= 220
-      ) {
-        count++;
-        ySum += Math.floor(i / 4 / width) + 0.5;
+  /** Rows (canvas px) of the lane, found by its fill colour, and the voice line's mean y. */
+  const readCanvas = () =>
+    page.locator("canvas").evaluate((el) => {
+      const canvas = el as HTMLCanvasElement;
+      const { width, height } = canvas;
+      const data = canvas.getContext("2d")!.getImageData(0, 0, width, height).data;
+      const near = (i: number, r: number, g: number, b: number) =>
+        Math.abs(data[i]! - r) <= 12 &&
+        Math.abs(data[i + 1]! - g) <= 12 &&
+        Math.abs(data[i + 2]! - b) <= 12;
+      let top = height;
+      let bottom = 0;
+      let count = 0;
+      let ySum = 0;
+      for (let i = 0; i < data.length; i += 4) {
+        const row = Math.floor(i / 4 / width);
+        const alpha = data[i + 3]!;
+        // The lane fill is rgba(100, 116, 139, 0.18): alpha 46 of 255.
+        if (alpha >= 40 && alpha <= 52 && near(i, 100, 116, 139)) {
+          top = Math.min(top, row);
+          bottom = Math.max(bottom, row + 1);
+        }
+        // The voice line is opaque #334155.
+        if (alpha >= 220 && near(i, 51, 65, 85)) {
+          count++;
+          ySum += row + 0.5;
+        }
       }
-    }
-    return {
-      height,
-      band: rows.length ? { top: rows[0]!, bottom: rows[rows.length - 1]! + 1 } : null,
-      line: count ? ySum / count : null,
-    };
-  });
+      return {
+        height,
+        band: bottom > top ? { top, bottom } : null,
+        line: count ? ySum / count : null,
+      };
+    });
+
+  const y = await readCanvas();
   test.info().annotations.push({ type: "lane", description: JSON.stringify(y) });
   expect(y.band).not.toBeNull();
   expect(y.line).not.toBeNull();
@@ -124,6 +133,16 @@ test("the target lane is drawn in the singer's octave", async ({ page }) => {
   expect(Math.abs((y.band!.top + y.band!.bottom) / 2 - y.height / 2)).toBeLessThanOrEqual(2);
   expect(y.line!).toBeGreaterThanOrEqual(y.band!.top);
   expect(y.line!).toBeLessThanOrEqual(y.band!.bottom);
+  // ±50 cents is one semitone of the view's 14.
+  expect(Math.abs(y.band!.bottom - y.band!.top - y.height / 14)).toBeLessThanOrEqual(2);
+
+  // A silent mic (the engine keeps running), as at a breath: the band stays where it was.
+  await page.evaluate(() => {
+    window.__scai!.engine.stream!.getAudioTracks()[0]!.enabled = false;
+  });
+  await expect(page.getByText(en.noReading)).toBeVisible({ timeout: 3000 });
+  await page.waitForTimeout(1500); // Longer than the lane's 1 s window.
+  expect((await readCanvas()).band).toEqual(y.band);
 });
 
 test("target note is clamped to MIDI 40–76", async ({ page }) => {

@@ -18,9 +18,15 @@ export class FrameRing {
   private buf: (EngineFrame | undefined)[];
   private next = 0;
   private size = 0;
+  private cleared = 0;
 
   constructor(private cap: number) {
     this.buf = new Array<EngineFrame | undefined>(cap);
+  }
+
+  /** How many times clear() has run (each Start): readers drop what they remember when it changes. */
+  get clears(): number {
+    return this.cleared;
   }
 
   get capacity(): number {
@@ -56,6 +62,7 @@ export class FrameRing {
   }
 
   clear(): void {
+    this.cleared++;
     this.buf.fill(undefined);
     this.next = 0;
     this.size = 0;

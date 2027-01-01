@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import type { EngineFrame } from "../../../src/domain/pitch/engine";
-import { laneCentre } from "../../../src/ui/pitch-line/layout";
+import { laneCentre, recentVoicedMedian } from "../../../src/ui/pitch-line/layout";
 
 const NOW = 20;
 
@@ -44,5 +44,40 @@ describe("laneCentre", () => {
   test("the median ignores a short stray reading", () => {
     const frames = [...voice(45).slice(0, 90), ...voice(69).slice(90)];
     expect(laneCentre(57, frames, NOW, true)).toBe(45);
+  });
+});
+
+describe("laneCentre through silence", () => {
+  /** A voice at 45.2 that ended 1.5 s before NOW, then silent frames up to NOW. */
+  const thenSilent = [
+    ...Array.from({ length: 100 }, (_, i) => frame(NOW - 2.5 + i * 0.01, 45.2)),
+    ...Array.from({ length: 150 }, (_, i) => frame(NOW - 1.49 + i * 0.01, null)),
+  ];
+  /** What the caller remembered while the voice was sounding. */
+  const held = recentVoicedMedian(thenSilent, NOW - 1.5);
+
+  test("the remembered median is the voice's, and the silent window has none", () => {
+    expect(held).toBeCloseTo(45.2);
+    expect(recentVoicedMedian(thenSilent, NOW)).toBeNull();
+  });
+
+  test("holds the octave of the last voice", () => {
+    expect(laneCentre(57, thenSilent, NOW, true, held)).toBe(45);
+  });
+
+  test("a new target folds against the same remembered median", () => {
+    expect(laneCentre(59, thenSilent, NOW, true, held)).toBe(47);
+  });
+
+  test("with no voice yet the lane stays on the target", () => {
+    expect(laneCentre(57, voice(null), NOW, true, null)).toBe(57);
+  });
+
+  test("a voice in the window wins over the remembered median", () => {
+    expect(laneCentre(57, voice(69), NOW, true, 45.2)).toBe(69);
+  });
+
+  test("without octave fold the remembered median is ignored", () => {
+    expect(laneCentre(57, thenSilent, NOW, false, held)).toBe(57);
   });
 });

@@ -47,6 +47,18 @@ describe("FrameRing", () => {
   });
 });
 
+describe("FrameRing.clears", () => {
+  test("counts clear(), not resize(), so a reader can tell a restart from a new rate", () => {
+    const ring = new FrameRing(4);
+    ring.push(frame(1));
+    ring.resize(8);
+    expect(ring.clears).toBe(0);
+    ring.clear();
+    ring.clear();
+    expect(ring.clears).toBe(2);
+  });
+});
+
 describe("frameRingCapacity", () => {
   test.each([44100, 48000, 88200, 96000, 192000])(
     "holds at least 10 s of frames at %i Hz, plus a margin",

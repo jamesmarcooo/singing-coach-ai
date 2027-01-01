@@ -98,18 +98,8 @@ const LANE_VOICE_SEC = 1;
 /** Reused by laneCentre, which runs on every animation frame. */
 let laneScratch = new Float64Array(512);
 
-/**
- * The midi note to draw the target lane on. With `octaveFold` it is the target moved to the octave
- * nearest the median voiced pitch of the last second (the target itself if there is none), so the
- * band follows the octave the learner is singing in. Without it, always the target.
- */
-export function laneCentre(
-  targetMidi: number,
-  frames: readonly EngineFrame[],
-  now: number,
-  octaveFold: boolean,
-): number {
-  if (!octaveFold) return targetMidi;
+/** The median voiced midi of the frames in the second up to `now`, or null if there are none. */
+export function recentVoicedMedian(frames: readonly EngineFrame[], now: number): number | null {
   let n = 0;
   for (const f of frames) {
     if (!f.voiced || f.midi === null || f.t > now || f.t <= now - LANE_VOICE_SEC) continue;
@@ -120,8 +110,27 @@ export function laneCentre(
     }
     laneScratch[n++] = f.midi;
   }
-  if (n === 0) return targetMidi;
+  if (n === 0) return null;
   const sorted = laneScratch.subarray(0, n).sort();
-  const median = (sorted[(n - 1) >> 1]! + sorted[n >> 1]!) / 2;
-  return targetMidi + 12 * Math.round((median - targetMidi) / 12);
+  return (sorted[(n - 1) >> 1]! + sorted[n >> 1]!) / 2;
+}
+
+/**
+ * The midi note to draw the target lane on. With `octaveFold` it is the target moved to the octave
+ * nearest the median voiced pitch of the last second, so the band follows the octave the learner is
+ * singing in. Through silence it uses `heldMidi`, the last such median the caller remembers, so the
+ * band doesn't jump at a breath. The target itself if there is neither. Without it, always the
+ * target.
+ */
+export function laneCentre(
+  targetMidi: number,
+  frames: readonly EngineFrame[],
+  now: number,
+  octaveFold: boolean,
+  heldMidi?: number | null,
+): number {
+  if (!octaveFold) return targetMidi;
+  const voice = recentVoicedMedian(frames, now) ?? heldMidi ?? null;
+  if (voice === null) return targetMidi;
+  return targetMidi + 12 * Math.round((voice - targetMidi) / 12);
 }
