@@ -539,24 +539,24 @@
 **Interfaces:**
 - Consumes: everything above.
 
-- [ ] **Step 1: Write the failing e2e tests** (`?debug=1&fast=1&seed=1`, `tone-224hz.wav`):
+- [x] **Step 1: Write the failing e2e tests** (`?debug=1&fast=1&seed=1`, `tone-224hz.wav`):
   - `first run end to end`: `/` → Welcome → Let's start → Mic check (pass) → Warm-up (complete) → Baseline → Result → Go to practice → LivePitch. Reloading `/` lands on Home (not Welcome). The DB has exactly 1 session, ended, with `warmup_done = 1`.
   - `reload mid-baseline restarts cleanly` (Review Focus 1): reload during pitch-match tone 3 → `/` goes to Welcome again (`firstRunDoneAt` unset) and no completed baseline exists. Completing the run afterwards works.
-- [ ] **Step 2: Run the tests.** Expected: FAIL only where wiring is missing; fix the wiring.
-- [ ] **Step 3: Run the full suite.**
+- [x] **Step 2: Run the tests.** Expected: FAIL only where wiring is missing; fix the wiring.
+- [x] **Step 3: Run the full suite.**
   - `npm run lint && npm run typecheck && npx prettier --check . && npm test && npm run test:e2e` all pass.
   - The Week 1 accuracy and latency gates still pass.
-- [ ] **Step 4: Voice-coach journey review.** Dispatch `voice-coach` to read `en.ts` and walk the J1 screens in order (from the e2e screenshots, `page.screenshot` at each step saved under `test-results/j1/`). It checks the emotional arc: early wins, no judgement, short steps. Apply its edits.
-- [ ] **Step 5: Docs.**
+- [x] **Step 4: Voice-coach journey review.** Dispatch `voice-coach` to read `en.ts` and walk the J1 screens in order (from the e2e screenshots, `page.screenshot` at each step saved under `test-results/j1/`). It checks the emotional arc: early wins, no judgement, short steps. Apply its edits.
+- [x] **Step 5: Docs.**
   - `README.md` "Use it": the first run, Free practice, Settings → backup.
   - `CLAUDE.md` Commands: the debug flags.
-- [ ] **Step 6: Commit.** `git commit -m "Wire the first-run journey end to end and update docs"`
+- [x] **Step 6: Commit.** `git commit -m "Wire the first-run journey end to end and update docs"`
 
 ---
 
 ## Week-2 exit criteria (spec §13)
 
-- [ ] J1 works end to end on `localhost`, with copy approved by `voice-coach` (Task 10).
-- [ ] Baseline stored; export/import round-trips; DB migrations v1 with contract tests (Tasks 1, 2, 4, 9).
-- [ ] The Week 1 gates (accuracy, latency) still pass.
+- [x] J1 works end to end on `localhost`, with copy approved by `voice-coach` (Task 10).
+- [x] Baseline stored; export/import round-trips; DB migrations v1 with contract tests (Tasks 1, 2, 4, 9).
+- [x] The Week 1 gates (accuracy, latency) still pass.
 - [ ] **Owner check:** do the first run on your own laptop with your voice, and tell us how the result screen felt.
