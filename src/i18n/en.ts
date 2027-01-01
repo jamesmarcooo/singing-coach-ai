@@ -233,6 +233,8 @@ export const en = {
   rangeStripLabel: "Piano keyboard strip",
   /** Under the strip: the solid keys and the light keys. */
   rangeLegendComfortable: "Comfortable",
+  /** The solid keys of a fallback range (E15). */
+  rangeLegendComfortableEstimate: "Comfortable (first guess)",
   rangeLegendFull: "Also reached",
   /** Advanced only. */
   rangeMidiFull: (low: number, high: number) => `Full range in MIDI numbers: ${low} to ${high}`,

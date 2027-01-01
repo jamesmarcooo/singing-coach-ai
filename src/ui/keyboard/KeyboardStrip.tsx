@@ -35,10 +35,16 @@ function Key({ cell }: { cell: KeyCell }) {
  * The M8 piano-keyboard strip: comfortable range solid, full range light, heat as opacity. No red
  * anywhere (spec §3.4); the colours are in styles.css.
  */
-export function KeyboardStrip(props: Parameters<typeof keyboardLayout>[0]) {
+export function KeyboardStrip({
+  comfortableLabel = en.rangeLegendComfortable,
+  ...props
+}: Parameters<typeof keyboardLayout>[0] & {
+  /** The legend's words for the solid keys. */
+  comfortableLabel?: string;
+}) {
   const cells = keyboardLayout(props);
   const legend = [
-    { band: "comfortable", label: en.rangeLegendComfortable },
+    { band: "comfortable", label: comfortableLabel },
     { band: "full", label: en.rangeLegendFull },
   ].filter(({ band }) => cells.some((c) => c.band === band));
   return (

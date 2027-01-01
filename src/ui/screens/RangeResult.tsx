@@ -123,6 +123,9 @@ export function RangeResult() {
           width={STRIP_WIDTH}
           full={full}
           comfortable={comfortable}
+          comfortableLabel={
+            comfortableSource === "fallback" ? en.rangeLegendComfortableEstimate : undefined
+          }
         />
         <p>{voiceTypeLine(voiceType)}</p>
         <p>{words.snapshot}</p>

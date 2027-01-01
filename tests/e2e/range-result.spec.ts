@@ -88,8 +88,8 @@ test("thin data: no keyboard, no voice type, an invitation to try again", async 
   await button(page, en.start).click();
   await skipToResult(page);
 
-  await expect(page.getByRole("heading", { name: en.rangeTitle })).toHaveCount(0);
   await expect(page.getByText(en.rangeNoneYet)).toBeVisible();
+  await expect(page.getByRole("heading", { name: en.rangeTitle })).toBeVisible();
   await expect(page.getByText(en.rangeH7)).toBeVisible();
   // Nothing range-shaped, and nothing claims a range there isn't (voice-coach E8).
   await expect(page.locator(".keyboard-strip")).toHaveCount(0);
@@ -155,6 +155,10 @@ test("a fallback range is shown as a first guess", async ({ page }) => {
   await expect(page.getByText(guess)).toBeVisible();
   await expect(page.getByText(en.rangeNeedMore)).toBeVisible();
   await expect(page.getByText(en.voiceNone)).toBeVisible();
+  // The solid keys are an estimate too, and the legend says so (voice-coach E15).
+  await expect(page.locator(".keyboard-strip figcaption > span").first()).toHaveText(
+    en.rangeLegendComfortableEstimate,
+  );
   await expect(page.getByText(en.rangeComfortableLine("A#2", "D#4"))).toHaveCount(0);
   await page.screenshot({ path: `${SHOTS}/06-result-fallback.png`, fullPage: true });
 
