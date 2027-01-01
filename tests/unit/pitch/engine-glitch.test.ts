@@ -90,3 +90,122 @@ describe("PitchEngine jump guard (real-voice spikes)", () => {
     expect(out.slice(18).every((f) => !f.voiced)).toBe(true);
   });
 });
+
+/**
+ * Rising-edge onset confirmation (ADR-0002 D11): at a clean onset the frame just before the first
+ * gated one is already at the sung pitch with clarity 0.83–0.90. Such a frame (every other gate
+ * passed, clarity ≥ 0.80, within 1 semitone) confirms the first gated frame, so it is shown at once.
+ * The rising-edge frame itself is never shown.
+ */
+type Spec = { midi: number; clarity?: number; rms?: number } | null;
+function toFrame(s: Spec): PitchFrame {
+  return {
+    t: 1,
+    emittedAt: 1,
+    hz: s === null ? null : midiToHz(s.midi),
+    clarity: s === null ? 0 : (s.clarity ?? 0.95),
+    rms: s === null ? -120 : (s.rms ?? -30),
+  };
+}
+function runFrames(specs: Spec[]): EngineFrame[] {
+  const engine = createPitchEngine();
+  return specs.map((s) => engine.push(toFrame(s)));
+}
+
+describe("PitchEngine rising-edge onset confirmation", () => {
+  it("shows a new note at once when the frame before it is a clear-enough rising edge", () => {
+    const out = runFrames([null, null, { midi: 57, clarity: 0.85 }, { midi: 57, clarity: 0.95 }]);
+    expect(out[2]?.voiced).toBe(false);
+    expect(out[3]?.voiced).toBe(true);
+    expect(out[3]?.midi).toBeCloseTo(57, 2);
+  });
+
+  it("accepts a rising edge up to 1 semitone away", () => {
+    const out = runFrames([null, null, { midi: 56.1, clarity: 0.8 }, { midi: 57, clarity: 0.95 }]);
+    expect(out[3]?.voiced).toBe(true);
+    expect(out[3]?.midi).toBeCloseTo(57, 2);
+  });
+
+  it("ignores a rising edge below 0.80 clarity", () => {
+    const out = runFrames([null, null, { midi: 57, clarity: 0.79 }, { midi: 57, clarity: 0.95 }]);
+    expect(out[3]?.voiced).toBe(false);
+  });
+
+  it("ignores a rising edge more than 1 semitone away", () => {
+    const out = runFrames([null, null, { midi: 55.8, clarity: 0.85 }, { midi: 57, clarity: 0.95 }]);
+    expect(out[3]?.voiced).toBe(false);
+  });
+
+  it("ignores a rising edge at a different pitch (sub-harmonic)", () => {
+    const out = runFrames([null, null, { midi: 38, clarity: 0.85 }, { midi: 57, clarity: 0.95 }]);
+    expect(out[3]?.voiced).toBe(false);
+  });
+
+  it("ignores a rising edge below the rms gate", () => {
+    const out = runFrames([
+      null,
+      null,
+      { midi: 57, clarity: 0.85, rms: -90 },
+      { midi: 57, clarity: 0.95 },
+    ]);
+    expect(out[3]?.voiced).toBe(false);
+  });
+
+  it("ignores a rising edge outside the pitch range", () => {
+    // MIDI 34.5 ≈ 59.9 Hz is just below minHz (60); MIDI 35.4 ≈ 63.2 Hz is in range, 0.9 st away.
+    const out = runFrames([
+      null,
+      null,
+      { midi: 34.5, clarity: 0.85 },
+      { midi: 35.4, clarity: 0.95 },
+    ]);
+    expect(out[3]?.voiced).toBe(false);
+  });
+
+  it("ignores a rising edge without a pitch", () => {
+    const out = runFrames([null, null, null, { midi: 57, clarity: 0.95 }]);
+    expect(out[3]?.voiced).toBe(false);
+  });
+
+  it("never shows a rising-edge frame on its own", () => {
+    const out = runFrames([null, null, { midi: 57, clarity: 0.85 }, null, null]);
+    expect(out.every((f) => !f.voiced)).toBe(true);
+  });
+
+  it("does not let a rising edge pushed before reset() confirm the first frame after it", () => {
+    const engine = createPitchEngine();
+    engine.push(toFrame(null));
+    engine.push(toFrame({ midi: 57, clarity: 0.85 }));
+    engine.reset();
+    expect(engine.push(toFrame({ midi: 57, clarity: 0.95 })).voiced).toBe(false);
+  });
+
+  it("leaves the 5-semitone rule unchanged: a near phrase restart is still shown at once", () => {
+    const out = runFrames([
+      ...held(57, 6).map((m) => ({ midi: m })),
+      ...Array<Spec>(12).fill(null),
+      { midi: 61 },
+    ]);
+    expect(out.at(-1)?.voiced).toBe(true);
+    expect(out.at(-1)?.midi).toBeCloseTo(61, 2);
+  });
+
+  it("leaves the 5-semitone rule unchanged: a far first frame without a rising edge waits", () => {
+    const out = runFrames([
+      ...held(57, 6).map((m) => ({ midi: m })),
+      ...Array<Spec>(12).fill(null),
+      { midi: 64 },
+    ]);
+    expect(out.at(-1)?.voiced).toBe(false);
+  });
+
+  it("does not change in-note jumps: a clear-enough frame before a glitch does not confirm it", () => {
+    const out = runFrames([
+      ...held(57, 6).map((m) => ({ midi: m })),
+      { midi: 38, clarity: 0.85 },
+      { midi: 38 },
+      ...held(57, 6).map((m) => ({ midi: m })),
+    ]);
+    for (const m of voicedMidis(out)) expect(Math.abs(m - 57)).toBeLessThan(0.5);
+  });
+});

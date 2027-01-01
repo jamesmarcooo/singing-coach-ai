@@ -12,6 +12,8 @@ import { redirect } from "./navigate";
 import { RepoProvider, useRepo } from "./RepoProvider";
 import { Home } from "./screens/Home";
 import { LivePitch } from "./screens/LivePitch";
+import { MicCheck } from "./screens/MicCheck";
+import { appMicSettings } from "./mic-settings";
 import { Settings } from "./screens/Settings";
 import { Welcome } from "./screens/Welcome";
 
@@ -24,12 +26,17 @@ const stub = (title: string) =>
     return <h2>{title}</h2>;
   };
 
+/** Tasks 8–10 replace `appMicSettings` with `useRepo().settings`. */
+function MicCheckRoute() {
+  return <MicCheck settings={appMicSettings} />;
+}
+
 const routes: Record<string, ComponentType> = {
   "#/": Home,
   "#/welcome": Welcome,
   "#/practice": LivePitch,
   "#/settings": Settings,
-  "#/mic-check": stub(en.micCheckTitle),
+  "#/mic-check": MicCheckRoute,
   "#/warmup": stub(en.warmupTitle),
   "#/baseline": stub(en.baselineTitle),
   "#/baseline/result": stub(en.baselineResultTitle),

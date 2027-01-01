@@ -303,32 +303,39 @@
   ```ts
   // engine.ts additions
   interface AudioEngine {
-    setNoiseFloor(db: number): void;
+    setNoiseFloor(db: number): void; // applies min(db, NOISE_FLOOR_CAP_DB = -60), so the gate is ≤ −48 dBFS (amended after the final review, I1; ADR-0002 D13)
     measureNoiseFloor(ms?: number /*2000*/): Promise<number>; // median rms (dBFS) of frames over ms; does not change the floor
     muteBetween(fromCtxTime: number, toCtxTime: number): void; // frames with emittedAt in [from, to] are emitted unvoiced (midi null); PitchEngine.reset() at the first muted frame
+    pending(): Promise<void> | null; // added in Task 5: the start in flight, so a tone can wait for it and register its mute
   }
   // tone.ts
   export type Timbre = "soft" | "pure";
   export type ToneSchedule = { startAt: number; endAt: number; muteUntil: number };  // ctx seconds; muteUntil = endAt + 0.08
   export function toneSchedule(now: number, ms: number, leadSec?: number /*0.05*/): ToneSchedule;
+  // Amended after the final review (I2): play/playPair resolve with what they scheduled, so Task 9
+  // can use endAt as scoreMatch's windowStart. muted = played on the engine's running context with
+  // the mic mute registered there, i.e. the times are on the same clock as EngineFrame.t/emittedAt;
+  // false = a private context with an unrelated clock.
+  export type PlayedTone = ToneSchedule & { muted: boolean };
+  export type PlayedPair = { first: PlayedTone; second: PlayedTone }; // same context, same muted
   export interface ToneGenerator {
-    play(midi: number, ms: number, timbre?: Timbre): Promise<void>;  // resolves at endAt
-    playPair(a: number, b: number, opts?: { toneMs?: number /*600*/; gapMs?: number /*400*/; timbre?: Timbre }): Promise<void>;
+    play(midi: number, ms: number, timbre?: Timbre): Promise<PlayedTone>;  // resolves at endAt
+    playPair(a: number, b: number, opts?: { toneMs?: number /*600*/; gapMs?: number /*400*/; timbre?: Timbre }): Promise<PlayedPair>; // resolves at second.endAt
   }
   export function createToneGenerator(engine: AudioEngine): ToneGenerator; // uses engine.context while running, else a private AudioContext
   ```
 
-- [ ] **Step 1: Write the failing unit tests** for `toneSchedule(10, 600)`: `startAt 10.05`, `endAt 10.65`, `muteUntil 10.73`.
-- [ ] **Step 2: Write the failing e2e tests** (fake mic `tone-224hz.wav`, `?debug=1`):
+- [x] **Step 1: Write the failing unit tests** for `toneSchedule(10, 600)`: `startAt 10.05`, `endAt 10.65`, `muteUntil 10.73`.
+- [x] **Step 2: Write the failing e2e tests** (fake mic `tone-224hz.wav`, `?debug=1`):
   - `tone mutes the mic`: start the engine, wait until frames are voiced, `tone.play(45, 600)`. Every frame with `emittedAt` in `[startAt, muteUntil]` is unvoiced, and voiced frames resume within 300 ms after `muteUntil`.
   - `noise floor measurement`: with `silence.wav`, `measureNoiseFloor(1000)` ≤ −100; with `tone-224hz.wav`, it is > −45.
-- [ ] **Step 3: Run the tests.** Expected: FAIL.
-- [ ] **Step 4: Implement.**
+- [x] **Step 3: Run the tests.** Expected: FAIL.
+- [x] **Step 4: Implement.**
   - Tone graph: oscillator(s) → (soft: 2.5 kHz low-pass) → gain envelope (0 → 0.25 over 10 ms, hold, → 0 over 10 ms) → `ctx.destination`.
   - Mute windows live in the engine's main-thread frame handler; the worklet is not touched.
   - Expose `tone` on the debug hook.
-- [ ] **Step 5: Run the tests.** Expected: PASS. Also rerun `tests/e2e/latency.spec.ts`; the gate must still pass.
-- [ ] **Step 6: Commit.** `git commit -m "Add noise-floor measurement, tone muting and ToneGenerator"`
+- [x] **Step 5: Run the tests.** Expected: PASS. Also rerun `tests/e2e/latency.spec.ts`; the gate must still pass.
+- [x] **Step 6: Commit.** `git commit -m "Add noise-floor measurement, tone muting and ToneGenerator"`
 
 ---
 
@@ -357,13 +364,13 @@
   - `micCheckHeadphones` "Tip: wired earphones work best, and you'll need them for songs later."
   - `micDeviceLabel` "Microphone"; `continue` "Continue"; `tryAgain` "Try again"
 
-- [ ] **Step 1: Write the failing e2e tests.**
+- [x] **Step 1: Write the failing e2e tests.**
   - `quiet room passes` (`silence.wav`): Start → after the quiet step, `micCheckGood` shows, `settings.noiseFloorDb` ≤ −100, and Continue → `#/warmup`.
   - `noisy room warns but continues` (`tone-224hz.wav`): `micCheckNoisy` shows and Continue is enabled.
   - `mic loss during check shows guidance` (Review Focus 4): after Start, stop the track through the debug hook → `micUnknown` and "Try again"; "Try again" restarts the check.
   - `denied shows guidance`: a stubbed `getUserMedia` rejects `NotAllowedError` → `micDenied`.
-- [ ] **Step 2: Run the tests.** Expected: FAIL. **Step 3: Implement.** **Step 4: Run the tests.** Expected: PASS.
-- [ ] **Step 5: Voice-coach review** of the copy. **Step 6: Commit.** `git commit -m "Add mic and room check screen"`
+- [x] **Step 2: Run the tests.** Expected: FAIL. **Step 3: Implement.** **Step 4: Run the tests.** Expected: PASS.
+- [x] **Step 5: Voice-coach review** of the copy. **Step 6: Commit.** `git commit -m "Add mic and room check screen"`
 
 ---
 
@@ -382,7 +389,7 @@
   export function mulberry32(seed: number): () => number;
   export type MatchResult = { hit: boolean; timeToHitSec: number | null; meanAbsCents: number | null; voicedSec: number };
   export function scoreMatch(frames: readonly EngineFrame[], targetMidi: number,
-    opts?: { tolCents?: number /*100*/; octaveFold?: boolean /*true*/; holdSec?: number /*0.5*/; windowStart: number; windowSec?: number /*4*/; maxGapSec?: number /*0.03*/ }): MatchResult;
+    opts: { tolCents?: number /*100*/; octaveFold?: boolean /*true*/; holdSec?: number /*0.5*/; windowStart: number; windowSec?: number /*4*/; maxGapSec?: number /*0.03*/ }): MatchResult;
   // meanAbsCents over voiced frames in the window (folded when octaveFold); timeToHitSec = time from windowStart to the start of the first qualifying run
   export type StaircaseTrial = { baseMidi: number; deltaCents: number; higherFirst: boolean };
   export interface Staircase { next(): StaircaseTrial; answer(saidFirstHigher: boolean): void; readonly done: boolean;
@@ -396,7 +403,7 @@
   - A reversal is recorded when the direction of the delta change flips (down → up or up → down), using the delta **before** the change.
   - `next()` throws once `done`.
 
-- [ ] **Step 1: Write the failing tests.** Frames are synthetic at a 128/48000 s hop.
+- [x] **Step 1: Write the failing tests.** Frames are synthetic at a 128/48000 s hop.
   - `scoreMatch`:
     - 0.6 s within +40 cents → `hit`, with `timeToHitSec` ≈ the run start;
     - 0.4 s within tolerance → no hit;
@@ -411,8 +418,8 @@
     - `thresholdCents()` is the geometric mean of the last 6 reversals (hand-built sequence);
     - with a fixed `rng`, trials are reproducible, and `baseMidi` stays in root ± 3.
   - `comfortableRoot`: 2 s at MIDI 50.4 → 50; a median of 40 → clamped to 45; 0.5 s voiced → `null`.
-- [ ] **Step 2: Run the tests.** Expected: FAIL. **Step 3: Implement.** **Step 4: Run the tests.** Expected: PASS.
-- [ ] **Step 5: Commit.** `git commit -m "Add match scoring, listening staircase and comfortable-pitch capture"`
+- [x] **Step 2: Run the tests.** Expected: FAIL. **Step 3: Implement.** **Step 4: Run the tests.** Expected: PASS.
+- [x] **Step 5: Commit.** `git commit -m "Add match scoring, listening staircase and comfortable-pitch capture"`
 
 ---
 

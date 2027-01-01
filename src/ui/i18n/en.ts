@@ -13,10 +13,10 @@ export const en = {
     far: "Find it with a slide",
   } satisfies Record<FeedbackZone, string>,
   micDenied:
-    "The browser blocked the microphone. Allow mic access in the address bar, then press Start again. Your voice stays on this device.",
+    "The browser blocked the microphone. Allow mic access in the address bar, then try again. Your voice stays on this device.",
   micMissing:
-    "No microphone found. Plug one in (wired earphones with a mic work great), then press Start.",
-  micUnknown: "Something stopped the microphone. Press Start to try again.",
+    "No microphone found. Plug one in (wired earphones with a mic work great), then try again.",
+  micUnknown: "Something stopped the microphone. Let's try that again.",
   targetLabel: "Target note",
   lowerTarget: "Lower target",
   raiseTarget: "Raise target",
@@ -28,6 +28,28 @@ export const en = {
   arrowDown: "↓",
   /** Listening cue while running but no note has been heard for a moment. */
   noReading: 'Listening… hum or sing "ah".',
+  micCheckTitle: "Mic check",
+  micCheckIntro:
+    "Quick check of your mic and your room. This tests the equipment, not your voice. It takes about 10 seconds, and your voice stays on this device.",
+  micCheckStart: "Start mic check",
+  /** Button: moves from the level step to the quiet measurement. */
+  micCheckReady: "Next: 2 seconds of quiet",
+  micCheckLevel: "Say hello or hum softly, at your normal speaking volume. Watch the bar move.",
+  micCheckQuiet: "Now stay quiet for 2 seconds while we listen to the room…",
+  micCheckNoisy:
+    "It's a bit noisy here. Earphones and a quieter spot will help, but you can carry on.",
+  micCheckGood: "Your mic works and the room is nice and quiet.",
+  micCheckHeadphones: "Tip: wired earphones work best, and they let you sing along to songs later.",
+  micDeviceLabel: "Microphone",
+  micFallbackNotice:
+    "Your usual microphone isn't connected, so we're using the default one. You can pick another one above.",
+  /** Shown for a mic the browser lists without a name. */
+  micDeviceFallback: (n: number) => `Microphone ${n}`,
+  /** Label for the level meter (assistive tech). */
+  micLevelLabel: "Mic level",
+  continue: "Continue",
+  tryAgain: "Try again",
+  warmupTitle: "Warm-up",
   welcomeTitle: "Let's find your voice",
   /** `*word*` marks emphasis. */
   welcomeBody:
@@ -55,8 +77,6 @@ export const en = {
   timbrePure: "Pure (plain beep)",
   settingsFailed: "Something didn't work there. Reload the page to try again.",
   backToHome: "Back to home",
-  micCheckTitle: "Mic check",
-  warmupTitle: "Warm-up",
   baselineTitle: "Listen and sing",
   baselineResultTitle: "Your starting point",
   dbSpike: {

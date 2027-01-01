@@ -6,7 +6,10 @@
  * from the sung note (sub-harmonic picks), which drew vertical spikes. So:
  * - a new note after silence is shown at once if it is within 5 semitones of the last sung note
  *   (phrases usually restart nearby, so there is no added latency); otherwise only once two
- *   consecutive frames agree (within 1 semitone);
+ *   consecutive frames agree (within 1 semitone). The earlier of the two may be the onset's rising
+ *   edge (ADR-0002 D11): a frame that passed every gate except full clarity, with clarity ≥ 0.80.
+ *   At a clean onset that frame is already at the sung pitch, so the first fully gated frame is
+ *   shown at once. The rising-edge frame is only evidence and is never shown itself;
  * - inside a note, a frame more than 3 semitones from the last accepted one is held back until the
  *   new pitch has lasted 3 frames (8 for octave jumps, spec §6.1); meanwhile the last accepted note
  *   is shown, or nothing if the previous output was already silent;
@@ -49,6 +52,8 @@ const JUMP_CONFIRM_FRAMES = 3;
 const ONSET_TRUST_SEMITONES = 5;
 /** Otherwise a new note after silence is believed after this many consistent frames. */
 const ONSET_CONFIRM_FRAMES = 2;
+/** A frame this clear (gates otherwise passed) counts as an onset's rising edge (ADR-0002 D11). */
+const RISING_EDGE_CLARITY = 0.8;
 /** Frames count as consistent when within this many semitones of each other. */
 const CONSISTENT_SEMITONES = 1;
 /** After this many unvoiced frames in a row the guard forgets the last note. */
@@ -86,13 +91,15 @@ export function createPitchEngine(opts: EngineOptions = {}): PitchEngine {
   /** The two previous guard outputs. */
   let previous: number | null = null;
   let beforePrevious: number | null = null;
+  /** The previous frame's fractional MIDI if it passed every gate at RISING_EDGE_CLARITY, else null. */
+  let risingEdge: number | null = null;
 
-  /** Fractional MIDI if the frame passes every gate, otherwise null. */
-  function gate(f: Readonly<PitchFrame>): number | null {
+  /** Fractional MIDI if the frame passes every gate (at the given clarity), otherwise null. */
+  function gate(f: Readonly<PitchFrame>, minClarity = clarityMin): number | null {
     const { hz, clarity, rms } = f;
     const passes =
       hz !== null &&
-      clarity >= clarityMin &&
+      clarity >= minClarity &&
       rms >= noiseFloorDb + gateAboveFloorDb &&
       hz >= minHz &&
       hz <= maxHz;
@@ -128,7 +135,11 @@ export function createPitchEngine(opts: EngineOptions = {}): PitchEngine {
     if (accepted === null) {
       if (lastSung !== null && Math.abs(midi - lastSung) <= ONSET_TRUST_SEMITONES)
         return accept(midi);
-      return track(midi) >= ONSET_CONFIRM_FRAMES ? accept(midi) : null;
+      const run = track(midi);
+      // A rising edge just before this frame stands in for the first of the two agreeing frames.
+      if (run === 1 && risingEdge !== null && Math.abs(midi - risingEdge) <= CONSISTENT_SEMITONES)
+        return accept(midi);
+      return run >= ONSET_CONFIRM_FRAMES ? accept(midi) : null;
     }
     const jump = Math.abs(midi - accepted);
     if (jump <= JUMP_SEMITONES) return accept(midi);
@@ -141,6 +152,8 @@ export function createPitchEngine(opts: EngineOptions = {}): PitchEngine {
   return {
     push(f) {
       const guarded = guardJumps(gate(f));
+      // Updated after the guard has used the previous frame's value.
+      risingEdge = gate(f, RISING_EDGE_CLARITY);
       lastGuarded = guarded;
       // Onset pass-through: the first voiced frame after silence is shown at once.
       const midi =
@@ -168,6 +181,7 @@ export function createPitchEngine(opts: EngineOptions = {}): PitchEngine {
       candidateFrames = 0;
       unvoicedRun = 0;
       lastGuarded = null;
+      risingEdge = null;
       previous = null;
       beforePrevious = null;
     },

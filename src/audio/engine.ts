@@ -3,6 +3,7 @@
  * The worklet node is never connected to the speakers.
  */
 import { createPitchEngine, type EngineFrame } from "../domain/pitch/engine";
+import { createMuteWindows } from "./mute-windows";
 import type { PitchFrame } from "./pitch-core";
 import { MicError, StartCancelledError, toMicError } from "./types";
 import processorUrl from "./worklet/pitch-processor.ts?worker&url";
@@ -28,6 +29,32 @@ export interface AudioEngine {
    * engine has already stopped itself when that last one arrives. Returns an unsubscribe.
    */
   onState(cb: (s: EngineState) => void): () => void;
+  /**
+   * Sets the voicing gate's noise floor (dBFS); kept across stop/start. The floor applied is
+   * capped at NOISE_FLOOR_CAP_DB (see appliedNoiseFloor), so a noisy room can't deafen the gate.
+   */
+  setNoiseFloor(db: number): void;
+  /**
+   * Median raw rms (dBFS) of every frame, voiced or not, emitted over the next `ms` of context
+   * time (default 2000; spec M1). Does not change the floor. Rejects with a RangeError unless ms
+   * is a finite number > 0, and with an Error if the engine is not running or stops before the
+   * window ends. Digital silence reads as −120, never −Infinity. Frames inside a mute window are
+   * still measured (raw rms), so don't measure while a tone plays.
+   */
+  measureNoiseFloor(ms?: number): Promise<number>;
+  /**
+   * Frames with emittedAt in [fromCtxTime, toCtxTime] (context seconds, inclusive) are emitted
+   * unvoiced (midi null) and skip the PitchEngine, which is reset at the first muted frame of each
+   * window (spec §3.2 M4). Each AudioContext has its own clock, so a window only applies to the
+   * session running when it was added: the call is ignored unless the engine is running, and
+   * windows are forgotten on stop and at every start.
+   */
+  muteBetween(fromCtxTime: number, toCtxTime: number): void;
+  /**
+   * A promise that settles (never rejects) once the start or stop in flight has finished, or null
+   * when none is. Lets callers that need the running context (e.g. ToneGenerator) wait for it.
+   */
+  pending(): Promise<void> | null;
   readonly context: AudioContext | null;
   /** The mic stream while the engine runs on the mic; null otherwise. */
   readonly stream: MediaStream | null;
@@ -80,10 +107,47 @@ async function teardown(s: Session): Promise<void> {
 
 const noop = () => {};
 
+/** Floor reported for digital silence; matches the analyser's own minimum (pitch-core MIN_DB). */
+const SILENCE_DB = -120;
+const DEFAULT_NOISE_WINDOW_MS = 2000;
+
+/**
+ * Highest noise floor the engine applies (dBFS), so the voicing gate (floor + 12 dB) is never above
+ * −48 dBFS. Without it a noisy room (floor ≈ −20) would put the gate near −8 dBFS and normal
+ * singing would read as unvoiced, breaking H9. Callers still keep the raw measured value (saved
+ * setting, the mic check's noisy-room warning). Provisional: to be checked against the owner's
+ * real-room recording (ADR-0002 D13).
+ */
+export const NOISE_FLOOR_CAP_DB = -60;
+
+/** The floor the engine actually applies for a measured one: min(measured, NOISE_FLOOR_CAP_DB). */
+export function appliedNoiseFloor(db: number): number {
+  return Math.min(db, NOISE_FLOOR_CAP_DB);
+}
+
+/** One measureNoiseFloor() in progress. */
+type Measurement = {
+  startAt: number;
+  endAt: number;
+  values: number[];
+  resolve: (db: number) => void;
+  reject: (err: Error) => void;
+};
+
+function medianDb(values: number[]): number {
+  if (values.length === 0) return SILENCE_DB;
+  const sorted = values.slice().sort((a, b) => a - b);
+  const mid = sorted.length >> 1;
+  const m = sorted.length % 2 ? sorted[mid]! : (sorted[mid - 1]! + sorted[mid]!) / 2;
+  return Number.isFinite(m) && m > SILENCE_DB ? m : SILENCE_DB;
+}
+
 export function createAudioEngine(): AudioEngine {
   const pitch = createPitchEngine();
   const listeners = new Set<(f: EngineFrame) => void>();
   const stateListeners = new Set<(s: EngineState) => void>();
+  const mutes = createMuteWindows();
+  const measurements = new Set<Measurement>();
   let session: Session | null = null;
   let running = false;
   let starting: Promise<void> | null = null;
@@ -91,9 +155,42 @@ export function createAudioEngine(): AudioEngine {
   /** Bumped by every stop(); a start whose generation is stale cancels itself. */
   let generation = 0;
 
+  function measure(f: PitchFrame): void {
+    for (const m of measurements) {
+      if (f.emittedAt < m.startAt) continue;
+      if (f.emittedAt <= m.endAt) m.values.push(f.rms);
+      if (f.emittedAt >= m.endAt) {
+        measurements.delete(m);
+        m.resolve(medianDb(m.values));
+      }
+    }
+  }
+
   function onMessage(e: MessageEvent<PitchFrame>): void {
-    const frame = pitch.push(e.data);
+    const raw = e.data;
+    if (measurements.size > 0) measure(raw);
+    const mute = mutes.size > 0 ? mutes.check(raw.emittedAt) : "pass";
+    let frame: EngineFrame;
+    if (mute === "pass") {
+      frame = pitch.push(raw);
+    } else {
+      // The tone's own sound (and its tail) must not reach the pitch history.
+      if (mute === "first") pitch.reset();
+      frame = {
+        t: raw.t,
+        emittedAt: raw.emittedAt,
+        voiced: false,
+        midi: null,
+        clarity: raw.clarity,
+        rms: raw.rms,
+      };
+    }
     for (const cb of listeners) cb(frame);
+  }
+
+  function rejectMeasurements(): void {
+    for (const m of measurements) m.reject(new Error("Noise floor: the engine stopped"));
+    measurements.clear();
   }
 
   function emit(state: EngineState): void {
@@ -158,6 +255,7 @@ export function createAudioEngine(): AudioEngine {
       s.source.connect(node);
       await resumed;
       ensureCurrent();
+      mutes.clear();
       running = true;
       watchForLoss(s);
       // The context may have been lost while starting; then this start fails like any other.
@@ -177,6 +275,8 @@ export function createAudioEngine(): AudioEngine {
     // Cancel any in-flight start; a start() after this call waits for this stop.
     generation++;
     running = false;
+    mutes.clear();
+    rejectMeasurements();
     // Detach the loss listeners now: the teardown below closes the context on purpose.
     if (session?.unwatch) {
       session.unwatch();
@@ -265,6 +365,33 @@ export function createAudioEngine(): AudioEngine {
       return () => {
         stateListeners.delete(cb);
       };
+    },
+
+    setNoiseFloor(db) {
+      pitch.setNoiseFloor(appliedNoiseFloor(db));
+    },
+
+    measureNoiseFloor(ms = DEFAULT_NOISE_WINDOW_MS) {
+      if (!(Number.isFinite(ms) && ms > 0)) {
+        return Promise.reject(new RangeError(`Noise floor: window must be > 0 ms, got ${ms}`));
+      }
+      const ctx = session?.ctx;
+      if (!running || !ctx) {
+        return Promise.reject(new Error("Noise floor: the engine is not running"));
+      }
+      return new Promise<number>((resolve, reject) => {
+        const startAt = ctx.currentTime;
+        measurements.add({ startAt, endAt: startAt + ms / 1000, values: [], resolve, reject });
+      });
+    },
+
+    muteBetween(fromCtxTime, toCtxTime) {
+      if (running) mutes.add(fromCtxTime, toCtxTime);
+    },
+
+    pending() {
+      const p = starting ?? stopping;
+      return p ? p.then(noop, noop) : null;
     },
 
     get context() {
