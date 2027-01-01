@@ -1,3 +1,4 @@
+import * as fc from "fast-check";
 import { describe, expect, test } from "vitest";
 import { analyseRange } from "../../../src/domain/range/analyse";
 import type { StableNote, SustainResult } from "../../../src/domain/range/stable";
@@ -58,17 +59,82 @@ describe("analyseRange: full range", () => {
     expect(analyseRange(stable, s).full).toEqual({ low: 38, high: 66 });
   });
 
-  test("no supported notes: no full range; comfortable comes from sustains alone, or is null without them", () => {
-    expect(analyseRange([note("a", 50)], sustains(48, 52))).toEqual({
+  test("no supported notes and no successes: no full range, no comfortable range", () => {
+    expect(analyseRange([note("a", 50)], [])).toEqual({
       full: null,
-      comfortable: { low: 48, high: 52 },
-      comfortableSource: "sustains",
+      comfortable: null,
+      comfortableSource: null,
     });
     expect(analyseRange([], [])).toEqual({
       full: null,
       comfortable: null,
       comfortableSource: null,
     });
+  });
+});
+
+describe("analyseRange: comfortable sits inside full (ADR-0003 D7)", () => {
+  test("≥ 3 successes with no supported stable notes → full equals comfortable", () => {
+    expect(analyseRange([note("a", 50)], sustains(48, 52))).toEqual({
+      full: { low: 48, high: 52 },
+      comfortable: { low: 48, high: 52 },
+      comfortableSource: "sustains",
+    });
+  });
+
+  test("a success whose stable median rounds below its target still widens full to cover it", () => {
+    // Stable notes reach 62 at most; the 63 sustain succeeded 60 cents flat (median 62.4 → 62).
+    const flat63: SustainResult = { ...sustain(63, true), stableMidi: 62.4 };
+    const stable = [...twoRunEnds(43, 62), note("x", 62.4), note("y", 62.3)];
+    const r = analyseRange(stable, [...sustains(48, 62), flat63]);
+    expect(r.comfortable).toEqual({ low: 48, high: 63 });
+    expect(r.full).toEqual({ low: 43, high: 63 });
+  });
+
+  test("full is widened at the low end too", () => {
+    const r = analyseRange(twoRunEnds(50, 66), sustains(48, 55));
+    expect(r.full).toEqual({ low: 48, high: 66 });
+  });
+
+  test("property: comfortable (when present) always sits inside full", async () => {
+    const stableArb = fc.array(
+      fc.record({
+        runId: fc.constantFrom("a", "b", "c", "d", "e"),
+        medianMidi: fc.double({ min: 30, max: 85, noNaN: true }),
+      }),
+      { maxLength: 30 },
+    );
+    const sustainArb = fc.array(
+      fc.record({
+        targetMidi: fc.integer({ min: 30, max: 85 }),
+        success: fc.boolean(),
+        strained: fc.boolean(),
+        stableMidi: fc.option(fc.double({ min: 18, max: 86, noNaN: true })),
+      }),
+      { maxLength: 40 },
+    );
+    // fast-check 5 returns a promise from assert: without await a failure is only an unhandled rejection.
+    await fc.assert(
+      fc.property(stableArb, sustainArb, (st, su) => {
+        const stable = st.map((x, i) => ({ ...x, startT: i, endT: i + 0.5, sdCents: 10 }));
+        const sus = su.map((x, i) => ({
+          ...x,
+          runId: `s${i}`,
+          heldSec: 2,
+          sdCents: 10,
+          meanRmsDb: -20,
+        }));
+        const r = analyseRange(stable, sus);
+        if (r.comfortable === null) return r.comfortableSource === null;
+        return (
+          r.full !== null &&
+          r.full.low <= r.comfortable.low &&
+          r.comfortable.low <= r.comfortable.high &&
+          r.comfortable.high <= r.full.high
+        );
+      }),
+      { numRuns: 500 },
+    );
   });
 });
 
