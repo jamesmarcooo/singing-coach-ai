@@ -27,6 +27,7 @@ import { navigate } from "../navigate";
 import { FrameRing, frameRingCapacity } from "../pitch-line/frame-ring";
 import { HISTORY_SEC, PitchLine } from "../pitch-line/PitchLine";
 import {
+  acceptsEnough,
   afterEnough,
   easeOffAfter,
   initialRangeState,
@@ -126,6 +127,8 @@ export function RangeTest({
   const savingRef = useRef(false);
   /** Resolves the current siren or held note's wait for "That's enough". */
   const enough = useRef<(() => void) | null>(null);
+  /** When "That's enough" last counted (`performance.now()`), to ignore a double tap. */
+  const enoughAt = useRef<number | null>(null);
   /** When the last warm-up ended, as read on mount; Start checks H2 again with it. */
   const lastWarmupEnd = useRef<string | null>(null);
 
@@ -269,7 +272,8 @@ export function RangeTest({
         setState({ step: "siren", index: sirenIndex, breathe: false });
         const from = contextTime();
         cue({ kind: "siren", up: sirenGoesUp(index), seconds: sirenSec });
-        const capture = collectFrames(engine, run).until(
+        const frames = collectFrames(engine, run);
+        const capture = frames.until(
           from + sirenSec + COLLECT_TAIL_SEC,
           sirenSec * 1000 + BACKSTOP_SLACK_MS,
         );
@@ -279,6 +283,7 @@ export function RangeTest({
         cue({ kind: "rest" });
         if (got === ENOUGH) {
           // The siren in progress is dropped: only closed windows are segmented.
+          frames.stop();
           const next = afterEnough(index);
           if (next === "sustains") return;
           index = next;
@@ -470,8 +475,11 @@ export function RangeTest({
 
   function saidEnough() {
     const resolve = enough.current;
+    const now = performance.now();
+    if (resolve === null || !acceptsEnough(enoughAt.current, now)) return;
+    enoughAt.current = now;
     enough.current = null;
-    resolve?.();
+    resolve();
   }
 
   if (state === null) return null;

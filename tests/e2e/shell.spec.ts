@@ -52,6 +52,14 @@ test("practice also redirects before the first run", async ({ page }) => {
   await expect(page.getByRole("button", { name: en.start, exact: true })).toHaveCount(0);
 });
 
+test("the range test and its result redirect before the first run", async ({ page }) => {
+  for (const hash of ["#/range", "#/range/result"]) {
+    await page.goto(`/${hash}`);
+    await expect(page).toHaveURL(/#\/welcome$/);
+    await expect(heading(page, en.rangeTitle)).toHaveCount(0);
+  }
+});
+
 test("the redirect leaves no history entry to bounce back from", async ({ page }) => {
   await page.goto("/#/settings");
   await expect(heading(page, en.settingsTitle)).toBeVisible();

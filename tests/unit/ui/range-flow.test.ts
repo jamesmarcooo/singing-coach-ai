@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { EngineFrame } from "../../../src/domain/pitch/engine";
 import type { SustainResult } from "../../../src/domain/range/stable";
 import {
+  acceptsEnough,
   afterEnough,
   easeOffAfter,
   initialRangeState,
@@ -289,5 +290,20 @@ describe("saveAttempts (voice-coach E16: one event per semitone, from the last v
   it("notes are kept apart per semitone", () => {
     const out = saveAttempts([rec(50, 1, {}), rec(51, 1, {}), rec(49, 1, { success: false })]);
     expect(scores(out)).toEqual([[[50, 1]], [[51, 1]], [[49, 0]]]);
+  });
+});
+
+describe("acceptsEnough", () => {
+  it("takes the first tap", () => {
+    expect(acceptsEnough(null, 10)).toBe(true);
+  });
+
+  it("ignores a second tap within 500 ms, so a double tap ends one phase only", () => {
+    expect(acceptsEnough(1000, 1000)).toBe(false);
+    expect(acceptsEnough(1000, 1499)).toBe(false);
+  });
+
+  it("takes a tap from 500 ms on", () => {
+    expect(acceptsEnough(1000, 1500)).toBe(true);
   });
 });

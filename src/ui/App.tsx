@@ -49,7 +49,7 @@ const routes: Record<string, ComponentType> = {
 };
 
 /** Routes that send a learner who hasn't done the first run to the welcome screen. */
-const NEEDS_FIRST_RUN = new Set(["#/", "#/practice"]);
+const NEEDS_FIRST_RUN = new Set(["#/", "#/practice", "#/range", "#/range/result"]);
 
 function FirstRunGate({ children }: { children: ReactNode }) {
   const repo = useRepo();

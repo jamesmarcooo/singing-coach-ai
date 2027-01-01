@@ -43,8 +43,11 @@ function strings(value: unknown, path: string): [string, string][] {
 }
 
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-// Apostrophes may be straight or curly.
-const patterns = BANNED.map((w) => new RegExp(`\\b${escape(w).replace("'", "['’]")}\\b`, "i"));
+// Apostrophes may be straight or curly; a hyphen counts as a space ("tone-deaf").
+const patterns = BANNED.map((w) => {
+  const source = escape(w).replace("'", "['’]").replaceAll(" ", "[\\s-]+");
+  return new RegExp(`\\b${source}\\b`, "i");
+});
 
 describe("en copy", () => {
   const all = strings(en, "");
@@ -67,5 +70,12 @@ describe("en copy", () => {
     expect(match("You can’t sing")).toBe(true);
     expect(match("Tone deaf")).toBe(true);
     expect(match("badge, wrongful? no: Baden")).toBe(false);
+  });
+
+  it("treats a hyphen as a space", () => {
+    const match = (text: string) => patterns.some((p) => p.test(text));
+    expect(match("You are not tone-deaf")).toBe(true);
+    expect(match("a can't-sing day")).toBe(true);
+    expect(match("a tone, deftly sung")).toBe(false);
   });
 });

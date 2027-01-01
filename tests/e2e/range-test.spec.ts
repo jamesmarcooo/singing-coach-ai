@@ -12,6 +12,12 @@ const SHOTS = "test-results/range";
 
 const sustain = (page: Page) => page.getByTestId("sustain");
 
+/** A deliberate tap on "That's enough": one within 500 ms of the last is taken as a double tap. */
+async function enough(page: Page) {
+  await page.waitForTimeout(600);
+  await button(page, en.rangeEnough).click();
+}
+
 test("locked without a recent warm-up", async ({ page }) => {
   await open(page, "baritone");
   await page.evaluate(() => (window.location.hash = "#/range"));
@@ -138,22 +144,22 @@ test("learner stop ends a phase", async ({ page }) => {
 
   // "That's enough" during the upward sirens goes to the downward ones, then to the held notes.
   await expect(page.getByText(en.rangeSirenUp)).toBeVisible({ timeout: 5000 });
-  await button(page, en.rangeEnough).click();
+  await enough(page);
   await expect(page.getByText(en.rangeSirenDown)).toBeVisible();
-  await button(page, en.rangeEnough).click();
+  await enough(page);
 
   await expect(sustain(page)).toHaveAttribute("data-phase", "up", { timeout: 5000 });
   await expect(sustain(page)).toHaveAttribute("data-target", "50");
   // Tapped while the reference tone plays: the down phase shows at once (qa M-1)...
   await expect(page.getByText(en.rangeSustainListen)).toBeVisible();
-  await button(page, en.rangeEnough).click();
+  await enough(page);
 
   // Down starts one below the speaking note, with a heads-up.
   await expect(sustain(page)).toHaveAttribute("data-phase", "down", { timeout: 500 });
   await expect(sustain(page)).toHaveAttribute("data-target", "49");
   await expect(page.getByText(en.rangeSustainLower)).toBeVisible();
   // ...and a second tap straight away, while the cut tone is still ending, isn't dropped.
-  await button(page, en.rangeEnough).click();
+  await enough(page);
 
   // "That's enough" in the down phase finishes the test, and it is saved before the cool-down.
   await expect(page.getByText(en.rangeCooldown)).toBeVisible({ timeout: 5000 });
@@ -168,6 +174,22 @@ test("learner stop ends a phase", async ({ page }) => {
   await expect(page.getByText(en.rangeCooldown)).toHaveCount(0);
   expect(await sql(page, "SELECT COUNT(*) AS n FROM range_result")).toEqual([{ n: 1 }]);
   expect(await page.evaluate(() => window.__scai!.engine.running)).toBe(false);
+});
+
+test("a double tap on That's enough ends one phase only", async ({ page }) => {
+  test.setTimeout(60_000);
+  await openRangeTest(page, "baritone");
+  await button(page, en.start).click();
+  await expect(page.getByText(en.rangeSirenUp)).toBeVisible({ timeout: 5000 });
+
+  // Two separate clicks: the button can move when the card changes, as a finger would follow it.
+  await button(page, en.rangeEnough).click();
+  await button(page, en.rangeEnough).click();
+  await expect(page.getByText(en.rangeSirenDown)).toBeVisible();
+  // The second tap didn't also end the downward sirens.
+  await page.waitForTimeout(500);
+  await expect(page.getByText(en.rangeSirenDown)).toBeVisible();
+  await expect(sustain(page)).toHaveCount(0);
 });
 
 test("silent singer still gets a result", async ({ page }) => {
@@ -258,7 +280,7 @@ test("a breath comes before each siren", async ({ page }) => {
 
   // A tap during the breath acts as in the siren: on to the downward sirens.
   await expect(breathe).toBeVisible({ timeout: 10_000 });
-  await button(page, en.rangeEnough).click();
+  await enough(page);
   await expect(page.getByText(en.rangeSirenDown)).toBeVisible();
 });
 
@@ -277,12 +299,12 @@ test("a session that won't end after the save is retried once, then reported", a
   // The shortest way through: "That's enough" at each phase.
   for (const text of [en.rangeSirenUp, en.rangeSirenDown]) {
     await expect(page.getByText(text)).toBeVisible({ timeout: 5000 });
-    await button(page, en.rangeEnough).click();
+    await enough(page);
   }
   await expect(sustain(page)).toHaveAttribute("data-phase", "up", { timeout: 5000 });
-  await button(page, en.rangeEnough).click();
+  await enough(page);
   await expect(sustain(page)).toHaveAttribute("data-phase", "down");
-  await button(page, en.rangeEnough).click();
+  await enough(page);
 
   // The result is saved, but its session never ended, so it wouldn't show as the latest range:
   // the learner is told, rather than sent on to a result that can't be found.

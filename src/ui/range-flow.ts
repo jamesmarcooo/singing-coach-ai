@@ -87,6 +87,17 @@ export function afterEnough(index: number): 2 | "sustains" {
   return sirenGoesUp(index) ? 2 : "sustains";
 }
 
+/** Taps on "That's enough" this soon after the last one are part of the same press. */
+const ENOUGH_GUARD_MS = 500;
+
+/**
+ * Whether a tap on "That's enough" counts. Each accepted tap ends a phase and the next is ready at
+ * once, so without this a double tap would end two.
+ */
+export function acceptsEnough(lastAcceptedMs: number | null, nowMs: number): boolean {
+  return lastAcceptedMs === null || nowMs - lastAcceptedMs >= ENOUGH_GUARD_MS;
+}
+
 const SPEAK_LOW = 40;
 const SPEAK_HIGH = 60;
 const DEFAULT_SPEAKING_MIDI = 50;
