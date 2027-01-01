@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { judgeSustain, stableNotes } from "../../../src/domain/range/stable";
-import { held, HOP_SEC, unvoiced } from "./frames";
+import { held, HOP_SEC, unvoiced, vibratoNote } from "./frames";
 
 describe("stableNotes", () => {
   test("0.4 s at 50 ± 20 cents is one note with median 50", () => {
@@ -43,6 +43,18 @@ describe("stableNotes", () => {
     const a = held(0, 0.4, 50);
     const b = held(0.4, 0.4, 50.8);
     expect(stableNotes([...a, ...b], "r1", { tolCents: 100 })).toHaveLength(1);
+  });
+
+  describe("a 5.5 Hz vibrato is one stable note (every frame within ±50¢ of the run's median)", () => {
+    const phases = [0, 1, 2, 3, 4, 5, 6];
+    test.each([30, 40, 48])("±%i cents, every start phase", (depth) => {
+      for (const phase of phases) {
+        const notes = stableNotes(vibratoNote(0, 2.5, 55, depth, phase), "r1");
+        expect(notes, `phase ${phase}`).toHaveLength(1);
+        expect(Math.abs(notes[0]!.medianMidi - 55)).toBeLessThan(0.15);
+        expect(notes[0]!.endT - notes[0]!.startT).toBeGreaterThan(2.4);
+      }
+    });
   });
 
   test("a glide yields no stable note", () => {
@@ -95,17 +107,32 @@ describe("judgeSustain", () => {
     });
   });
 
+  test("±40¢ vibrato at 5.5 Hz on target is a success (σ ≈ 28 cents)", () => {
+    for (const phase of [0, 1, 2, 3, 4, 5, 6]) {
+      const r = judgeSustain(
+        [...unvoiced(0, 0.3), ...vibratoNote(0.3, 2.5, target, 40, phase)],
+        "s1",
+        target,
+        0,
+      );
+      expect(r.success, `phase ${phase}`).toBe(true);
+      expect(r.heldSec).toBeGreaterThan(2.4);
+      expect(r.sdCents).toBeGreaterThan(27);
+      expect(r.sdCents).toBeLessThanOrEqual(30);
+    }
+  });
+
   test("σ above maxSdCents is not a success", () => {
-    // ±35 cents: σ ≈ 25 cents, within the default 30 but not within 20.
-    const wide = held(0.3, 2, target).map((f, i) => ({
-      ...f,
-      midi: target + 0.35 * Math.sin(i * 0.37),
-    }));
+    // ±48¢ at 5.5 Hz: every frame within ±50¢ of the median, but σ ≈ 34 cents.
+    const wide = vibratoNote(0.3, 2.5, target, 48);
     const r = judgeSustain(wide, "s1", target, 0);
-    expect(r.heldSec).toBeGreaterThan(1.5);
-    expect(r.sdCents).toBeGreaterThan(20);
-    expect(r.success).toBe(true);
-    expect(judgeSustain(wide, "s1", target, 0, { maxSdCents: 20 }).success).toBe(false);
+    expect(r.heldSec).toBeGreaterThan(2.4);
+    expect(r.sdCents).toBeGreaterThan(30);
+    expect(r.success).toBe(false);
+    // ±35¢: σ ≈ 25, a success by default but not with maxSdCents 20.
+    const mid = vibratoNote(0.3, 2.5, target, 35);
+    expect(judgeSustain(mid, "s1", target, 0).success).toBe(true);
+    expect(judgeSustain(mid, "s1", target, 0, { maxSdCents: 20 }).success).toBe(false);
   });
 
   test("a note 150 cents off target is a miss", () => {

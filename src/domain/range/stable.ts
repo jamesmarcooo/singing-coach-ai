@@ -2,10 +2,11 @@
  * Stable notes and sustain judging for the range test (spec §6.2, Week 3 plan Task 3). Pure.
  *
  * A stable note is a run of consecutive voiced frames lasting ≥ minSec (0.3 s) in which every
- * frame stays within ±tolCents (50) of the run's own median. Runs are grown greedily: a frame that
- * would push any frame of the current run outside the tolerance of the new median ends the run,
- * and a new run starts at that frame. An unvoiced frame always ends a run. A run's length is
- * last frame t − first frame t.
+ * frame stays within ±tolCents (50) of the run's own median (the whole run's, so a vibrato whose
+ * partial cycles would drift from a running median still counts). A run's length is last frame t −
+ * first frame t. The median is the middle element (the lower middle one for an even count): with
+ * an averaged median, a run split half and half between two notes 80 cents apart would sit 40
+ * cents from both and count as one note; with a middle element it is two notes, as it should be.
  */
 import type { EngineFrame } from "../pitch/engine";
 
@@ -47,13 +48,13 @@ const DEFAULT_TARGET_TOL_CENTS = 100;
 /** A stable run as frame indices [start, end] (inclusive) into the input array. */
 type Segment = { start: number; end: number; median: number };
 
-function medianOfSorted(sorted: readonly number[]): number {
-  const mid = sorted.length >> 1;
-  return sorted.length % 2 === 1 ? sorted[mid]! : (sorted[mid - 1]! + sorted[mid]!) / 2;
+/** The middle element: the lower of the two middle values for an even count (see file comment). */
+function medianOf(sorted: readonly number[]): number {
+  return sorted[(sorted.length - 1) >> 1]!;
 }
 
-/** Inserts `v` in order and returns its index. */
-function insertSorted(sorted: number[], v: number): number {
+/** Inserts `v` in order. */
+function insertSorted(sorted: number[], v: number): void {
   let lo = 0;
   let hi = sorted.length;
   while (lo < hi) {
@@ -62,40 +63,47 @@ function insertSorted(sorted: number[], v: number): number {
     else hi = m;
   }
   sorted.splice(lo, 0, v);
-  return lo;
 }
 
+/**
+ * Maximal windows, each checked against its own whole-window median. From a start frame the
+ * window grows while its spread (max − min) is ≤ 2 × tol: past that no larger window can be valid.
+ * The longest valid window seen (every frame within ±tol of that window's median) is kept. If it
+ * lasts ≥ minSec it is a stable note and the next search starts after it; otherwise the start
+ * moves on by one frame. Unvoiced frames end a window.
+ */
 function segments(frames: readonly EngineFrame[], minSec: number, tolCents: number): Segment[] {
   const tol = tolCents / 100;
   const out: Segment[] = [];
-  let start = -1;
-  let sorted: number[] = [];
-
-  const close = (end: number) => {
-    if (start >= 0 && frames[end]!.t - frames[start]!.t >= minSec) {
-      out.push({ start, end, median: medianOfSorted(sorted) });
-    }
-    start = -1;
-    sorted = [];
-  };
-
-  for (let i = 0; i < frames.length; i++) {
-    const midi = frames[i]!.midi;
-    if (midi === null) {
-      close(i - 1);
+  let start = 0;
+  while (start < frames.length) {
+    if (frames[start]!.midi === null) {
+      start++;
       continue;
     }
-    if (start >= 0) {
-      const at = insertSorted(sorted, midi);
-      const median = medianOfSorted(sorted);
-      if (sorted[sorted.length - 1]! - median <= tol && median - sorted[0]! <= tol) continue;
-      sorted.splice(at, 1);
-      close(i - 1);
+    const sorted: number[] = [];
+    let best = -1;
+    let bestMedian = 0;
+    for (let end = start; end < frames.length; end++) {
+      const midi = frames[end]!.midi;
+      if (midi === null) break;
+      insertSorted(sorted, midi);
+      const min = sorted[0]!;
+      const max = sorted[sorted.length - 1]!;
+      if (max - min > 2 * tol) break;
+      const median = medianOf(sorted);
+      if (max - median <= tol && median - min <= tol) {
+        best = end;
+        bestMedian = median;
+      }
     }
-    start = i;
-    sorted = [midi];
+    if (best >= 0 && frames[best]!.t - frames[start]!.t >= minSec) {
+      out.push({ start, end: best, median: bestMedian });
+      start = best + 1;
+    } else {
+      start++;
+    }
   }
-  close(frames.length - 1);
   return out;
 }
 

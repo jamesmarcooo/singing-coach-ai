@@ -33,3 +33,21 @@ export function held(startT: number, seconds: number, midi: number, wobbleCents 
 export function unvoiced(startT: number, seconds: number): EngineFrame[] {
   return frames(startT, seconds, () => null, -80);
 }
+
+/** A held note with a physiological vibrato: ±`depthCents` at `rateHz` (default 5.5 Hz), phase in radians. */
+export function vibratoNote(
+  startT: number,
+  seconds: number,
+  midi: number,
+  depthCents: number,
+  phase = 0,
+  rateHz = 5.5,
+  rmsDb = -20,
+) {
+  return frames(
+    startT,
+    seconds,
+    (i) => midi + (depthCents / 100) * Math.sin(2 * Math.PI * rateHz * i * HOP_SEC + phase),
+    rmsDb,
+  );
+}

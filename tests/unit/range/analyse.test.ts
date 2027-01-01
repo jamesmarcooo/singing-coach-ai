@@ -58,7 +58,7 @@ describe("analyseRange: full range", () => {
     expect(analyseRange(stable, s).full).toEqual({ low: 38, high: 66 });
   });
 
-  test("no supported notes: no full range, no comfortable range", () => {
+  test("no supported notes: no full range; comfortable comes from sustains alone, or is null without them", () => {
     expect(analyseRange([note("a", 50)], sustains(48, 52))).toEqual({
       full: null,
       comfortable: { low: 48, high: 52 },
