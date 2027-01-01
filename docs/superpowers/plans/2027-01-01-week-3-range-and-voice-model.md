@@ -386,12 +386,12 @@ Also read:
   - `rest` / `silent`: gain 0.
 - When a fake singer is active, the mic is not opened (`startWithSource` replaces `start`).
 
-- [ ] **Step 1: Write the failing e2e test.** With `?debug=1&singer=baritone`:
+- [x] **Step 1: Write the failing e2e test.** With `?debug=1&singer=baritone`:
   - `cue({ kind: "sustain", targetMidi: 55, seconds: 2 })` → engine frames are voiced with a median MIDI of 55 ± 0.2;
   - target 64 → voiced for about 1 s, then unvoiced;
   - target 70 → a median of 58 (an octave low, inside full).
-- [ ] **Step 2: Run it.** Expected: FAIL. **Step 3: Implement.** **Step 4: Run it.** Expected: PASS.
-- [ ] **Step 5: Commit.** `git commit -m "Add a deterministic debug-only fake singer for e2e tests"`
+- [x] **Step 2: Run it.** Expected: FAIL. **Step 3: Implement.** **Step 4: Run it.** Expected: PASS.
+- [x] **Step 5: Commit.** `git commit -m "Add a deterministic debug-only fake singer for e2e tests"`
 
 ---
 
