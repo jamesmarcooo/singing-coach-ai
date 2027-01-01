@@ -28,6 +28,37 @@ export const en = {
   arrowDown: "↓",
   /** Listening cue while running but no note has been heard for a moment. */
   noReading: 'Listening… hum or sing "ah".',
+  welcomeTitle: "Let's find your voice",
+  /** `*word*` marks emphasis. */
+  welcomeBody:
+    "We'll find *your* notes, not judge them. This takes about 6 minutes: a quick mic check, a gentle warm-up, then a few short listening and singing games.",
+  letsStart: "Let's start",
+  homeFreePractice: "Free practice",
+  homeSettings: "Settings",
+  homeRedoFirstRun: "Redo the welcome steps",
+  opening: "Opening your saved data…",
+  dbLocked:
+    "It looks like your saved progress is open in another tab. Close any other Singing Coach tabs, then reload this one.",
+  dbError: "Something stopped your saved progress from opening. Reload to try again.",
+  settingsTitle: "Settings",
+  exportBackup: "Export backup",
+  importBackup: "Import backup",
+  lastBackup: (date: string) => `Last backup: ${date}`,
+  noBackupYet: "No backup yet",
+  importConfirm: "This replaces your current progress with the backup. Continue?",
+  backupNotSqlite: "That file isn't a Singing Coach backup. Your current progress is unchanged.",
+  backupNewer:
+    "That backup is from a newer version of the app. Your current progress is unchanged. Reload the page to get the latest version, then try again.",
+  backupCorrupt: "That backup couldn't be read. Your current progress is unchanged.",
+  timbreLabel: "Tone to copy",
+  timbreSoft: "Soft (voice-like)",
+  timbrePure: "Pure (plain beep)",
+  settingsFailed: "Something didn't work there. Reload the page to try again.",
+  backToHome: "Back to home",
+  micCheckTitle: "Mic check",
+  warmupTitle: "Warm-up",
+  baselineTitle: "Listen and sing",
+  baselineResultTitle: "Your starting point",
   dbSpike: {
     title: "Storage spike",
     crossOriginIsolated: (value: boolean) => `crossOriginIsolated: ${String(value)}`,
@@ -40,6 +71,8 @@ export const en = {
     addOne: "Add one",
     exportBackup: "Export backup",
     exported: (bytes: number) => `Exported ${bytes} bytes`,
+    importBackup: "Import backup",
+    imported: "Backup imported",
     lockedElsewhere:
       "Couldn't open your saved data. Is the app open in another tab? Close it and reload.",
     unexpectedError: "Something didn't work there. Reload the page to try again.",
