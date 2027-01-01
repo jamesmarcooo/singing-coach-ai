@@ -1,0 +1,6 @@
+[
+  { "id": "W1", "titleKey": "W1", "durationSec": 45, "showPitchLine": true },
+  { "id": "W2", "titleKey": "W2", "durationSec": 45, "showPitchLine": true },
+  { "id": "W3", "titleKey": "W3", "durationSec": 45, "showPitchLine": true, "optional": true },
+  { "id": "W4", "titleKey": "W4", "durationSec": 30, "showPitchLine": false }
+]

@@ -16,7 +16,8 @@ if (isDebugMode()) {
   };
   // A failed open is reported on screen by RepoProvider.
   getAppDb().then(
-    ({ repo }) => {
+    ({ repo, client }) => {
+      window.__scai!.sql = async (query, params) => (await client.query(query, params)).rows;
       window.__scai!.repo = repo;
     },
     () => {},

@@ -10,6 +10,8 @@ export type ScaiDebug = {
   tone: ToneGenerator;
   /** Set once the database has opened. */
   repo?: Repo;
+  /** Set with `repo`. Raw SQL for e2e assertions on stored rows; app code uses `repo`. */
+  sql?: (query: string, params?: readonly unknown[]) => Promise<Record<string, unknown>[]>;
 };
 
 declare global {

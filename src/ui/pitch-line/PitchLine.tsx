@@ -14,7 +14,11 @@ const LINE_STROKE = "#334155";
 /** Target lane height: the week-1 tolerance, ±50 cents. */
 const LANE_HALF_SEMITONES = 0.5;
 
-type Props = { ring: FrameRing; targetMidi: number };
+/** Where the view is centred when there is no target (warm-ups): about the middle of adult voices. */
+const NO_TARGET_CENTRE = 52;
+
+/** `targetMidi: null` draws the voice alone, with no target lane. */
+type Props = { ring: FrameRing; targetMidi: number | null };
 
 /** Canvas pitch line, redrawn on every animation frame from the frame ring. */
 export function PitchLine({ ring, targetMidi }: Props) {
@@ -40,12 +44,13 @@ export function PitchLine({ ring, targetMidi }: Props) {
       if (canvas.height !== height) canvas.height = height;
 
       const target = targetRef.current;
+      const centre = target ?? NO_TARGET_CENTRE;
       const frames = ring.toArray();
       const now = clampedLatestT(frames) ?? 0;
       const range = viewRange(frames, {
         now,
         historySec: HISTORY_SEC,
-        targetMidi: target,
+        targetMidi: centre,
         halfSpan: VIEW_HALF_SPAN,
       });
       const { segments, yOf } = layoutPitchLine(frames, {
@@ -57,15 +62,17 @@ export function PitchLine({ ring, targetMidi }: Props) {
       });
 
       g.clearRect(0, 0, width, height);
-      const laneTop = yOf(target + LANE_HALF_SEMITONES);
-      g.fillStyle = LANE_FILL;
-      g.fillRect(0, laneTop, width, yOf(target - LANE_HALF_SEMITONES) - laneTop);
-      g.strokeStyle = LANE_CENTRE;
-      g.lineWidth = dpr;
-      g.beginPath();
-      g.moveTo(0, yOf(target));
-      g.lineTo(width, yOf(target));
-      g.stroke();
+      if (target !== null) {
+        const laneTop = yOf(target + LANE_HALF_SEMITONES);
+        g.fillStyle = LANE_FILL;
+        g.fillRect(0, laneTop, width, yOf(target - LANE_HALF_SEMITONES) - laneTop);
+        g.strokeStyle = LANE_CENTRE;
+        g.lineWidth = dpr;
+        g.beginPath();
+        g.moveTo(0, yOf(target));
+        g.lineTo(width, yOf(target));
+        g.stroke();
+      }
 
       g.strokeStyle = LINE_STROKE;
       g.lineWidth = 3 * dpr;

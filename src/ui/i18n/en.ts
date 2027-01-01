@@ -50,6 +50,24 @@ export const en = {
   continue: "Continue",
   tryAgain: "Try again",
   warmupTitle: "Warm-up",
+  /** Each card: the part before the first ": " is shown as its title, the rest as the instruction. */
+  warmups: {
+    W1: "Lip trills: blow through relaxed lips ('brrr') and slide gently up and down.",
+    W2: "Humming glides: hum 'mm' up five notes and back down.",
+    W3: "Straw slides (optional): hum through a straw and slide around.",
+    W4: "Yawn-sigh: start a gentle sigh high and let it fall.",
+  },
+  warmupSkip: "Skip warm-up",
+  /** H1: asked once when the learner skips the warm-up. */
+  warmupSkipConfirm: "Voices like a warm-up. Skip anyway?",
+  /** Buttons answering warmupSkipConfirm. */
+  warmupSkipAnyway: "Skip anyway",
+  warmupKeepGoing: "Keep warming up",
+  warmupNext: "Next",
+  warmupSkipOne: "Skip this one",
+  warmupDone: "Nice: your voice is warmed up.",
+  /** The card's countdown, as minutes:seconds. */
+  warmupTimeLeft: (sec: number) => `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, "0")}`,
   welcomeTitle: "Let's find your voice",
   /** `*word*` marks emphasis. */
   welcomeBody:

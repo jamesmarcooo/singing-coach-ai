@@ -14,6 +14,7 @@ import { Home } from "./screens/Home";
 import { LivePitch } from "./screens/LivePitch";
 import { MicCheck } from "./screens/MicCheck";
 import { Settings } from "./screens/Settings";
+import { Warmup } from "./screens/Warmup";
 import { Welcome } from "./screens/Welcome";
 
 // Lazy, so the storage spike stays out of the main bundle (ADR-0001).
@@ -35,7 +36,7 @@ const routes: Record<string, ComponentType> = {
   "#/practice": LivePitch,
   "#/settings": Settings,
   "#/mic-check": MicCheckRoute,
-  "#/warmup": stub(en.warmupTitle),
+  "#/warmup": Warmup,
   "#/baseline": stub(en.baselineTitle),
   "#/baseline/result": stub(en.baselineResultTitle),
   "#/spike/db": DbSpike,
